@@ -7,6 +7,10 @@ namespace hex {
 inline constexpr int firstAddonCharacter=6;
 inline constexpr size_t characterCapacity=256;
 inline constexpr size_t maximumAddonCharacters=characterCapacity-firstAddonCharacter;
+// Characters that ship with Hex Appeal itself (Hexe Marie). They load before any pack, are always
+// enabled, use the first add-on slots and are listed with the witches.
+inline constexpr size_t builtInCharacters=1;
+inline constexpr size_t maximumPackCharacters=maximumAddonCharacters-builtInCharacters;
 struct CharacterAddonItem {
     std::string label,slot,prefab;
 };
@@ -24,14 +28,16 @@ struct CharacterAddonPack {
     size_t accepted=0,declared=0;
     bool multiCharacter=false;
     bool defaultEnabled=true;
+    bool builtIn=false;  // ships with Hex Appeal; not listed under Character patches
 };
 struct CharacterAddonScan {
     std::vector<CharacterAddon> characters;
     std::vector<CharacterAddonPack> packs;
     std::vector<std::string> messages;
 };
+// includeBuiltIn adds Hex Appeal's own characters first, as the game does at startup.
 CharacterAddonScan scanCharacterAddons(const std::filesystem::path& folder,const std::filesystem::path& dmmManifest={},
-    std::string_view coreVersion={});
+    std::string_view coreVersion={},bool includeBuiltIn=false);
 void initializeCharacterAddons(const std::filesystem::path& settings,const std::filesystem::path& dmmManifest={});
 const std::vector<CharacterAddon>& characterAddons();
 const CharacterAddon* characterAddon(int target);
@@ -55,6 +61,8 @@ bool saveAddonBodyProfile(int target,const Profile& profile,std::string& error);
 void reportAddonShape(int target,uint64_t revision,std::string detail);
 std::string addonShapeDetail(int target);
 int addonTargetForRecord(std::string_view record);
+// True for a character that ships with Hex Appeal (listed with the witches).
+bool builtInCharacter(int target);
 // A character with #variant records is a group led by its main entry. By default the group
 // shares one set of Shape, Wardrobe and underwear settings; each record still has its own
 // live instance. With sharing off, every record keeps its own settings.

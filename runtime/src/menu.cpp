@@ -971,11 +971,16 @@ static void characterPatchControls(hex::Runtime& runtime){
     const bool expanded=ImGui::CollapsingHeader("Character patches");record("characterPatches");
     if(!expanded)return;
     const auto& packs=hex::characterAddonPacks();
-    if(packs.empty()){ImGui::TextDisabled("No character patches detected.");return;}
+    // Characters built into Hex Appeal are listed with the witches, not as patches.
+    const bool anyPatch=std::any_of(packs.begin(),packs.end(),[](const auto& pack){return !pack.builtIn;});
+    if(!anyPatch){ImGui::TextDisabled("No character patches detected.");return;}
     std::string notice;
+    bool firstPatch=true;
     for(size_t i=0;i<packs.size();++i){
         const auto& pack=packs[i];
-        if(i)ImGui::Separator();
+        if(pack.builtIn)continue;
+        if(!firstPatch)ImGui::Separator();
+        firstPatch=false;
         ImGui::PushID(pack.id.c_str());
         bool enabled=hex::characterAddonPackEnabled(i);
         ImGui::BeginDisabled(!pack.accepted);
@@ -1174,6 +1179,24 @@ void Render(const hex::GraphicsReportSource& graphics){
         const auto pins=quick?r.quickPins:~uint32_t{};
         const bool ready=nativeShapingReady;
         weightReady=r.featureCompatibility(hex::Feature::Weight).allows(ready);
+        // Characters built into Hex Appeal use the witches' layout; the status shows in the footer.
+        if(hex::builtInCharacter(addonCharacterTarget)){
+            if(quick){
+                ImGui::TextColored(gold,"%s %.0f%%  /  %s %.0f%%",name(addonDraft.top),100*addonDraft.topBlend,name(addonDraft.bottom),100*addonDraft.bottomBlend);
+                if(pins&hex::PinTop)addonChanged|=region("TOP",addonDraft.top,addonDraft.topBlend,ready,hexReady);
+                if(pins&hex::PinBottom)addonChanged|=region("BOTTOM",addonDraft.bottom,addonDraft.bottomBlend,ready,hexReady);
+                if(pins&hex::PinPad)addonChanged|=shapePad(addonDraft,250*scale,ready,hexReady);
+                addonChanged|=proportions(addonDraft,ready,(pins&hex::PinHeight)!=0,(pins&hex::PinWeight)!=0);
+                addonChanged|=profileActions(r,addonDraft,pins,ready);
+                return;
+            }
+            ImGui::Spacing();addonChanged|=region("TOP",addonDraft.top,addonDraft.topBlend,ready,hexReady);
+            addonChanged|=region("BOTTOM",addonDraft.bottom,addonDraft.bottomBlend,ready,hexReady);ImGui::Spacing();
+            addonChanged|=shapePad(addonDraft,ImGui::GetContentRegionAvail().y-108*scale,ready,hexReady);ImGui::Spacing();
+            addonChanged|=proportions(addonDraft,ready,true,true);
+            addonChanged|=profileActions(r,addonDraft,hex::PinCopy|hex::PinPaste|hex::PinReset,ready);
+            return;
+        }
         if(!quick)ImGui::Spacing();
         if(pins&hex::PinTop)addonChanged|=region("TOP",addonDraft.top,addonDraft.topBlend,ready,hexReady);
         if(pins&hex::PinBottom)addonChanged|=region("BOTTOM",addonDraft.bottom,addonDraft.bottomBlend,ready,hexReady);
@@ -1195,11 +1218,14 @@ void Render(const hex::GraphicsReportSource& graphics){
         pick("ALL CHARACTERS",-1,-1);
         ImGui::Separator();
         for(size_t i=0;i<hex::witches.size();++i)pick(hex::witches[i].name,int(i),int(i));
-        if(!roster.empty())ImGui::Separator();
+        // Built-in characters (Hexe Marie) follow White Crow; add-ons follow a separator.
+        for(const int target:roster)if(hex::builtInCharacter(target))pick(hex::characterAddon(target)->label.c_str(),target,target);
+        if(std::any_of(roster.begin(),roster.end(),[](int target){return !hex::builtInCharacter(target);}))ImGui::Separator();
         const auto& packs=hex::characterAddonPacks();
         const auto* selectedAddon=hex::characterAddon(selected);
         std::array<bool,hex::characterCapacity> listedPacks{};
         for(const int target:roster){
+            if(hex::builtInCharacter(target))continue;
             const auto& addon=*hex::characterAddon(target);
             const auto& pack=packs[addon.pack];
             if(compact||!pack.multiCharacter){
@@ -1382,10 +1408,26 @@ void Render(const hex::GraphicsReportSource& graphics){
     const auto* shapeStatus=r.savePending?"Shape / saving...":blocked?"Shape / blocked  (!)":waiting?"Shape / waiting":
         limited?"Shape / available witches only  (!)":!dependencyIssue.empty()?"Shape / dependency needed":model.applied?"Shape / active":"Shape / saved";
     const bool addonPage=addonCharacterTarget>=0;
-    ImGui::TextColored(blocked&&!addonPage?errorColour:r.autoError||limited?gold:waiting||!dependencyIssue.empty()?muted:green,
-        "%s",addonPage?hex::characterAddon(addonCharacterTarget)->label.c_str():shapeStatus);
+    const bool builtInPage=addonPage&&hex::builtInCharacter(addonCharacterTarget);
+    const char* builtInStatus="";
+    ImVec4 builtInColour=green;
+    std::string builtInTip;
+    if(builtInPage){
+        // A built-in character reports its add-on shape state as a witch status.
+        const auto detail=hex::addonShapeDetail(addonCharacterTarget);
+        if(!nativeShapingReady){builtInStatus="Shape / waiting";builtInColour=muted;builtInTip="Waiting for the native shaping dependencies.";}
+        else if(detail=="Shape active."||detail=="The character uses its mounted body midpoint."){builtInStatus="Shape / active";builtInTip=detail;}
+        else if(detail.empty()||detail.rfind("Shape saved.",0)==0){
+            builtInStatus="Shape / saved";builtInTip=detail.empty()?"Using the character's original shape.":detail;
+        }
+        else if(detail=="Waiting for the selected shape dependencies."){builtInStatus="Shape / dependency needed";builtInColour=muted;builtInTip=detail;}
+        else {builtInStatus="Shape / blocked  (!)";builtInColour=errorColour;builtInTip=detail;}
+    }
+    ImGui::TextColored(builtInPage?builtInColour:blocked&&!addonPage?errorColour:r.autoError||limited?gold:waiting||!dependencyIssue.empty()?muted:green,
+        "%s",builtInPage?builtInStatus:addonPage?hex::characterAddon(addonCharacterTarget)->label.c_str():shapeStatus);
     char shortcut[32]{};GetKeyNameTextA(LONG(MapVirtualKeyA(UINT(r.key),MAPVK_VK_TO_VSC)<<16),shortcut,32);
-    if(!addonPage){tip(dependencyIssue.empty()?model.message.c_str():dependencyIssue.c_str());ImGui::SameLine();ImGui::TextDisabled("AUTO");}
+    if(builtInPage){tip(builtInTip.c_str());ImGui::SameLine();ImGui::TextDisabled("AUTO");}
+    else if(!addonPage){tip(dependencyIssue.empty()?model.message.c_str():dependencyIssue.c_str());ImGui::SameLine();ImGui::TextDisabled("AUTO");}
     ImGui::SameLine(ImGui::GetWindowWidth()-82*scale);ImGui::TextDisabled("%s  |  ?",shortcut[0]?shortcut:"Menu");
     tip("Changes apply and save automatically. Right-click a control to pin it. Use Block game input to choose whether gameplay receives input while open.");
     state.mouseActive=ImGui::IsAnyItemActive()||ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId);state.textEditing=io.WantTextInput;

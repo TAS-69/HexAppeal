@@ -18,7 +18,7 @@ Both are separate from the pad and from each other. **Shortest height with maxim
 
 ## Profiles and status
 
-Each of the six witches has a profile. **Copy / Paste** transfers shape and proportions. **Reset** returns to the selected baseline with neutral proportions. All witches applies the edit to every profile; mixed choices can be shown when profiles differ.
+Each witch, and Hexe Marie, has a profile. **Copy / Paste** transfers shape and proportions. **Reset** returns to the selected baseline with neutral proportions. All witches applies the edit to every profile; mixed choices can be shown when profiles differ.
 
 **Saved / active** means the native body/outfit upload was acknowledged. **Saved / waiting** means the choice is stored and waiting for its witch, dependency or upload. Rapid edits are combined so the final choice is retained. Saved shapes restore when supported actors load, including after a restart.
 

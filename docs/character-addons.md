@@ -29,7 +29,7 @@ In Hex Appeal 1.1.3, add `#multiCharacter` and one tab followed by `0` or `1` be
 
 When the option is omitted, packs with multiple independent NPCs use the dropdown. Packs with variants keep their instance controls. Older core versions skip the option and read the character entries they support.
 
-There are 250 add-on slots alongside the six built-in characters. Each `character` and `#variant` row uses one slot.
+There are 249 add-on slots for packs, alongside the six witches and Hexe Marie, who is built into Hex Appeal from 1.1.7. Each `character` and `#variant` row uses one slot. A pack that defines Hexe Marie again is skipped.
 
 ## Choose whether the pack starts enabled
 

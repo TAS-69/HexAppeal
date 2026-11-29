@@ -33,7 +33,8 @@ shutil.copytree(follow_game_fixture/'Characters', full_roster/'Characters')
 addon_header = (root/'src/character_addons.h').read_text(encoding='utf-8')
 capacity = int(re.search(r'characterCapacity=(\d+);', addon_header)[1])
 first_addon = int(re.search(r'firstAddonCharacter=(\d+);', addon_header)[1])
-filler_count = capacity-first_addon-3
+built_in = int(re.search(r'builtInCharacters=(\d+);', addon_header)[1])  # Hexe Marie ships with Hex Appeal
+filler_count = capacity-first_addon-built_in-3
 for start in range(0, filler_count, 64):
     with (full_roster/'Characters'/f'aaa-capacity-{start:03}.tsv').open('w', encoding='ascii') as filler:
         filler.write('HexAppealCharacters\t1\n')

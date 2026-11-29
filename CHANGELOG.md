@@ -1,5 +1,13 @@
 # Changes
 
+## 1.1.7
+
+- Hexe Marie is built into Hex Appeal. She's listed under White Crow with her own Shape and Wardrobe profile: Height, Weight, Hide outfit, saved outfits and the **[HA] Wardrobe** Interact prompt. She's recognised as the boss and when Dusk and Dawn summons her as a companion.
+- With **[01] VENUS** she takes the Venus body at her usual size. With **[02] Vanilla** she keeps her own body. On the Venus body her base underwear can be shown or hidden; her own body has none.
+- Her Shape page uses the same layout and status line as the witches.
+- Character packs can use 249 records, because Hexe Marie takes one of the 250 slots. A pack that defines her again is skipped, and the log says so.
+- Checked with Dusk and Dawn 2.0.0: summoned White Crow, Maegu, Woosa and Hexe Marie companions keep their Shape and Wardrobe.
+
 ## 1.1.6
 
 - Works with the Epic Games Store version of Crimson Desert 2.06.00. 1.1.5 recognised 2.06 only by the Steam executable, so on any other executable Shape, Wardrobe and the native **[HA] Wardrobe** stayed off. Hex Appeal now recognises 2.06 by the game's code. On the Steam executable, every address must still be the one checked in game. Other executables run with the usual "not verified" warning.

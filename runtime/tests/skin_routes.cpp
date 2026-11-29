@@ -65,6 +65,19 @@ int wmain(int argc,wchar_t** argv){
             if(std::regex_replace(archive.read(route),original,"Name=\"phw_00_nude_00_0001_damian\"")!=players.appearances.at(route))
                 throw std::runtime_error("A player-class add-on body change altered non-body appearance data.");
         }
+        // Hexe Marie (built in) has her own body on the female player skeleton: VENUS mode gives her
+        // the VENUS body at her own size and changes nothing else in her appearance.
+        const std::string marie="character/appearance/2_mon/cd_m0001_00_twofeet/cd_m0001_00_hexe_marie/cd_m0001_00_hexe_marie_00001.app_xml";
+        {
+            auto marieRoutes=cleanAddons;
+            marieRoutes.erase(marie);
+            const auto marieVenus=prepareAddonVenus(game,marieRoutes,{marie});
+            const std::regex own("Name=\"cd_m0001_00_Hexe_marie_nude_0001\"",std::regex::icase);
+            const auto expected=std::regex_replace(archive.read(marie),own,"Name=\"phw_00_nude_00_0001_damian\" CharacterScale=\"1.3\"");
+            if(marieVenus.appearances.size()!=1||marieVenus.appearances.at(marie)!=expected||
+               expected.find("EnableCharacterScaleLimit=\"false\"")==std::string::npos)
+                throw std::runtime_error("Hexe Marie must take the VENUS body at her own size in VENUS mode.");
+        }
         const auto noUnderwearLook=fixture/L"naira-no-underwear.app_xml";
         {
             auto data=archive.read(naira);
@@ -161,6 +174,10 @@ int wmain(int argc,wchar_t** argv){
         for(const auto& route:{alida,nevra,naira})vanillaPlayers.erase(route);
         vanillaPlayers[vanillaDamianeBodyModelRoute]=routes.at(bodyRoute);
         vanillaPlayers["character/bin__/prefab/ha_p/02_phw/nude/hvw_00_nude_00_0001_damian.prefab"]=routes.at(bodyRoute);
+        auto vanillaMarie=vanillaPlayers;
+        vanillaMarie.erase(marie);
+        if(!prepareAddonVenus(game,vanillaMarie,{marie}).appearances.empty())
+            throw std::runtime_error("Under Vanilla, Hexe Marie must keep her own body.");
         const auto kept=prepareAddonVenus(game,vanillaPlayers,playerLooks);
         if(kept.venus||kept.appearances.size()!=1||!kept.appearances.count(naira)||
            kept.appearances.at(naira).find("Name=\"hvw_00_nude_00_0001_damian\"")==std::string::npos)

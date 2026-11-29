@@ -119,11 +119,8 @@ bool matchesBuiltIn(const CharacterAddon& entry){
             if(witch.target.characterRecordKeys[i]==entry.recordKey)return true;
     return wardrobeWitchForAppearance(entry.appearance.c_str())>=0;
 }
-bool readPack(const std::filesystem::path& path,bool mounted,CharacterAddonPack& pack,
-              std::vector<CharacterAddon>& result,std::string& error,std::vector<std::string>& messages){
-    std::error_code ec;
-    if(std::filesystem::file_size(path,ec)>maxPackSize||ec){error="could not read a character list under 32 KiB";return false;}
-    std::ifstream in(path);
+bool parsePack(std::istream& in,bool mounted,CharacterAddonPack& pack,
+               std::vector<CharacterAddon>& result,std::string& error,std::vector<std::string>& messages){
     std::string line;
     if(!std::getline(in,line)){error="the character list is empty or unreadable";return false;}
     constexpr std::string_view utf8Bom="\xef\xbb\xbf";
@@ -229,10 +226,26 @@ bool readPack(const std::filesystem::path& path,bool mounted,CharacterAddonPack&
     }
     return true;
 }
+bool readPack(const std::filesystem::path& path,bool mounted,CharacterAddonPack& pack,
+              std::vector<CharacterAddon>& result,std::string& error,std::vector<std::string>& messages){
+    std::error_code ec;
+    if(std::filesystem::file_size(path,ec)>maxPackSize||ec){error="could not read a character list under 32 KiB";return false;}
+    std::ifstream in(path);
+    return parsePack(in,mounted,pack,result,error,messages);
+}
+// Hexe Marie ships with Hex Appeal. Her boss record and the Dusk and Dawn companions built on it
+// use this appearance: her own body on the female player skeleton, so she keeps her body (no
+// VENUS swap) and takes Shape, Height, Weight and Wardrobe. Checked in game on 2.06.00.
+constexpr const char* builtInDefinition=
+    "HexAppealCharacters\t1\n"
+    "#patch\tHex Appeal\t1.0.0\t0.0.0\n"
+    "character\tha_hexe_marie\tHexe Marie\t1000809\tBoss_Hexe_Marie_51312\t"
+    "character/appearance/2_mon/cd_m0001_00_twofeet/cd_m0001_00_hexe_marie/cd_m0001_00_hexe_marie_00001.app_xml\n"
+    "default\tha_hexe_marie\tHexe Marie's robes\tcd_m0001_00_hexe_marie_ub_0001_u\n";
 }
 
 CharacterAddonScan scanCharacterAddons(const std::filesystem::path& folder,const std::filesystem::path& dmmManifest,
-                                      std::string_view coreVersion){
+                                      std::string_view coreVersion,bool includeBuiltIn){
     CharacterAddonScan result;
     struct Pack {std::filesystem::path path;std::string name;bool mounted;};
     std::vector<Pack> files;
@@ -262,11 +275,24 @@ CharacterAddonScan scanCharacterAddons(const std::filesystem::path& folder,const
     }
     if(ec)result.messages.push_back("Could not scan the Hex Appeal Characters folder.");
     std::sort(files.begin(),files.end(),[](const auto& left,const auto& right){return left.name<right.name;});
-    if(files.size()>maxPacks){
-        files.resize(maxPacks);
-        result.messages.push_back("Skipped character manifests after the first "+std::to_string(maxPacks)+" in filename order.");
+    const size_t maxPackFiles=maxPacks-(includeBuiltIn?1:0);  // the built-in pack takes the first slot
+    if(files.size()>maxPackFiles){
+        files.resize(maxPackFiles);
+        result.messages.push_back("Skipped character manifests after the first "+std::to_string(maxPackFiles)+" in filename order.");
     }
     std::vector<CharacterAddon> all;
+    if(includeBuiltIn){
+        auto& pack=result.packs.emplace_back();
+        pack.id="hexappeal";pack.builtIn=true;
+        std::vector<CharacterAddon> loaded;
+        std::string error;
+        std::istringstream in(builtInDefinition);
+        if(!parsePack(in,false,pack,loaded,error,result.messages)||loaded.size()!=builtInCharacters)
+            result.messages.push_back("Hex Appeal's built-in characters could not be loaded: "+error);
+        pack.declared=loaded.size();
+        pack.detail="Part of Hex Appeal.";
+        for(auto& entry:loaded){entry.pack=0;all.push_back(std::move(entry));}
+    }
     Version core{};
     const bool knownCore=parseVersion(coreVersion.substr(0,coreVersion.find('-')),core);
     for(const auto& file:files){
@@ -309,13 +335,23 @@ CharacterAddonScan scanCharacterAddons(const std::filesystem::path& folder,const
         if(!owner.first)owner.first=&entry;
         else if(owner.first->pack!=entry.pack||owner.first->appearanceOwner!=entry.appearanceOwner)owner.conflict=true;
     }
+    std::unordered_map<std::string_view,bool> builtInNames;
+    std::unordered_map<uint32_t,bool> builtInKeys;
+    for(const auto& entry:all)if(result.packs[entry.pack].builtIn){
+        builtInNames[entry.id]=builtInNames[entry.record]=builtInNames[entry.appearance]=true;
+        builtInKeys[entry.recordKey]=true;
+    }
     for(const auto& entry:all){
         auto& pack=result.packs[entry.pack];
-        const bool conflict=ids.at(entry.id)>1||recordKeys.at(entry.recordKey)>1||recordNames.at(entry.record)>1||
+        if(pack.builtIn){result.characters.push_back(entry);++pack.accepted;continue;}
+        const bool builtInConflict=builtInNames.count(entry.id)||builtInNames.count(entry.record)||
+            builtInNames.count(entry.appearance)||builtInKeys.count(entry.recordKey);
+        const bool conflict=builtInConflict||ids.at(entry.id)>1||recordKeys.at(entry.recordKey)>1||recordNames.at(entry.record)>1||
             appearances.at(entry.appearance).conflict;
         if(conflict||result.characters.size()>=maximumAddonCharacters)
             result.messages.push_back(pack.id+": skipped "+entry.label+
-                (conflict?" because its identity conflicts with another add-on.":" because the character limit was reached."));
+                (builtInConflict?" because Hex Appeal already includes this character.":
+                 conflict?" because its identity conflicts with another add-on.":" because the character limit was reached."));
         else {result.characters.push_back(entry);++pack.accepted;}
     }
     for(auto& pack:result.packs)if(pack.accepted<pack.declared&&pack.detail.find("Requires Hex Appeal ")!=0)
@@ -326,7 +362,7 @@ CharacterAddonScan scanCharacterAddons(const std::filesystem::path& folder,const
 void initializeCharacterAddons(const std::filesystem::path& settings,const std::filesystem::path& dmmManifest){
     if(settings.empty()&&dmmManifest.empty())return;
     try{
-        auto scan=scanCharacterAddons(settings.empty()?settings:settings/L"Characters",dmmManifest,HEX_APPEAL_BUILD_VERSION);
+        auto scan=scanCharacterAddons(settings.empty()?settings:settings/L"Characters",dmmManifest,HEX_APPEAL_BUILD_VERSION,true);
         for(const auto& message:scan.messages)LOG_ERR("Character add-on: %s",message.c_str());
         addons=std::move(scan.characters);
         packs=std::move(scan.packs);
@@ -356,8 +392,8 @@ void initializeCharacterAddons(const std::filesystem::path& settings,const std::
             const auto& pack=packs[i];
             if(!pack.accepted)continue;
             const std::wstring id(pack.id.begin(),pack.id.end());
-            const bool enabled=preferences.empty()?pack.defaultEnabled:
-                GetPrivateProfileIntW(L"Enabled",id.c_str(),pack.defaultEnabled,preferences.c_str())!=0;
+            const bool enabled=pack.builtIn||(preferences.empty()?pack.defaultEnabled:
+                GetPrivateProfileIntW(L"Enabled",id.c_str(),pack.defaultEnabled,preferences.c_str())!=0);
             enabledPacks.exchange(i,enabled);
         }
         owners.assign(addons.size(),0);
@@ -393,6 +429,10 @@ bool characterAddonPackEnabled(size_t pack){
 }
 bool setCharacterAddonPackEnabled(size_t pack,bool enabled,std::string& error){
     if(pack>=packs.size()||!packs[pack].accepted){error="This character patch has no usable entries.";return false;}
+    if(packs[pack].builtIn){
+        if(enabled)return true;
+        error="This character is part of Hex Appeal.";return false;
+    }
     if(!preferences.empty()){
         const auto& key=packs[pack].id;
         const std::wstring id(key.begin(),key.end());
@@ -403,6 +443,10 @@ bool setCharacterAddonPackEnabled(size_t pack,bool enabled,std::string& error){
     }
     enabledPacks.exchange(pack,enabled);
     return true;
+}
+bool builtInCharacter(int target){
+    const auto* addon=characterAddon(target);
+    return addon&&addon->pack<packs.size()&&packs[addon->pack].builtIn;
 }
 const CharacterAddon* characterAddon(int target){
     return target>=firstAddonCharacter&&size_t(target-firstAddonCharacter)<addons.size()?&addons[target-firstAddonCharacter]:nullptr;

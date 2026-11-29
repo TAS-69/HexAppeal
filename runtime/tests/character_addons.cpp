@@ -13,12 +13,31 @@ static void check(bool value,const char* message){
     if(!value){std::fprintf(stderr,"FAIL: %s\n",message);std::exit(1);}
 }
 
+static void checkBuiltInConflict(const std::filesystem::path& root){
+    namespace fs=std::filesystem;
+    using namespace hex;
+    const auto folder=root/L"Characters";
+    fs::create_directories(folder);
+    std::ofstream(folder/L"marie-copy.tsv")<<"HexAppealCharacters\t1\ncharacter\tmy_marie\tMy Marie\t7000001\tMy_Marie\t"
+        "character/appearance/2_mon/cd_m0001_00_twofeet/cd_m0001_00_hexe_marie/cd_m0001_00_hexe_marie_00001.app_xml\n"
+        "default\tmy_marie\tRobe\tcd_m0001_00_hexe_marie_ub_0001_u\n";
+    std::ofstream(folder/L"other.tsv")<<"HexAppealCharacters\t1\ncharacter\tother_npc\tOther\t7000002\tOther_Npc\t"
+        "character/appearance/npc/other.app_xml\ndefault\tother_npc\tRobe\texample_ub_robe\n";
+    const auto scan=scanCharacterAddons(folder,{},{},true);
+    check(scan.characters.size()==2&&scan.characters[0].id=="ha_hexe_marie"&&scan.characters[1].id=="other_npc"&&
+          scan.packs.size()==3&&scan.packs[0].builtIn&&scan.packs[0].accepted==1&&
+          std::any_of(scan.messages.begin(),scan.messages.end(),[](const auto& message){
+              return message.find("Hex Appeal already includes this character")!=std::string::npos;}),
+          "a pack that redefines Hexe Marie is skipped and the built-in entry stays");
+    fs::remove_all(folder);
+}
+
 static void checkCapacity(const std::filesystem::path& root){
     namespace fs=std::filesystem;
     using namespace hex;
     const auto folder=root/L"Characters";
     fs::create_directories(folder);
-    const auto count=maximumAddonCharacters-2;
+    const auto count=maximumPackCharacters-2;
     for(size_t i=0;i<count;++i){
         const auto id="ha_capacity_"+std::to_string(i);
         std::ofstream file(folder/(id+".tsv"));
@@ -38,7 +57,7 @@ static void checkCapacity(const std::filesystem::path& root){
                  "default\tha_capacity_overflow\tRobe\texample_ub_robe\n";
     }
     const auto started=std::chrono::steady_clock::now();
-    const auto scan=scanCharacterAddons(folder);
+    const auto scan=scanCharacterAddons(folder,{},{},true);
     const auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
     check(scan.characters.size()==maximumAddonCharacters&&scan.packs.size()==maximumAddonCharacters&&
           scan.messages.size()==1&&scan.messages.front().find("character limit was reached")!=std::string::npos&&
@@ -47,8 +66,18 @@ static void checkCapacity(const std::filesystem::path& root){
     const auto main=addonTargetForRecord("HA_Capacity_Main");
     const auto variant=addonTargetForRecord("HA_Capacity_Variant");
     const auto low=addonTargetForRecord("HA_Capacity_0");
-    check(main==int(characterCapacity)-2&&variant==int(characterCapacity)-1&&low==firstAddonCharacter&&
+    check(main==int(characterCapacity)-2&&variant==int(characterCapacity)-1&&low==firstAddonCharacter+int(builtInCharacters)&&
           enabledAddonTargets().size()==maximumAddonCharacters,"first and last enabled records resolve at full capacity");
+    const auto marie=addonTargetForRecord("Boss_Hexe_Marie_51312");
+    check(marie==firstAddonCharacter&&builtInCharacter(marie)&&!builtInCharacter(low)&&characterAddonEnabled(marie)&&
+          characterAddon(marie)->label=="Hexe Marie"&&
+          enabledAddonTargetForAppearance("character/appearance/2_mon/cd_m0001_00_twofeet/cd_m0001_00_hexe_marie/cd_m0001_00_hexe_marie_00001.app_xml")==marie,
+          "Hexe Marie is built in, takes the first add-on slot and resolves by her appearance");
+    {
+        std::string refused;
+        check(!setCharacterAddonPackEnabled(characterAddon(marie)->pack,false,refused)&&characterAddonEnabled(marie),
+              "the built-in character cannot be disabled");
+    }
     for(const auto target:enabledAddonTargets()){
         const auto& addon=*characterAddon(target);
         check(addonTargetForRecord(addon.record)==target&&characterAddonPackEnabled(addon.pack),
@@ -161,26 +190,31 @@ int wmain(int argc,wchar_t** argv){
           woosa.defaults.size()==2&&maegu.defaults.at("Headwear").count("cd_phw_00_hel_0103"),
           "verified stock pieces map to the right character and slots");
     hex::initializeCharacterAddons(root);
-    check(hex::addonTargetForRecord("NHW_Unique_Maegu_3452")==6&&hex::addonTargetForRecord("NHW_Unique_Woosa_3453")==7&&
+    // Hexe Marie is built in and takes the first add-on slot.
+    constexpr int firstPackTarget=hex::firstAddonCharacter+int(hex::builtInCharacters);
+    constexpr size_t firstPack=hex::builtInCharacters;  // the built-in pack comes first
+    // Pack characters only: the built-in Hexe Marie is always enabled.
+    const auto packTargets=[]{auto targets=hex::enabledAddonTargets();targets.erase(std::remove_if(targets.begin(),targets.end(),[](int target){return hex::builtInCharacter(target);}),targets.end());return targets;};
+    check(hex::addonTargetForRecord("NHW_Unique_Maegu_3452")==firstPackTarget&&hex::addonTargetForRecord("NHW_Unique_Woosa_3453")==firstPackTarget+1&&
           hex::addonTargetForRecord("NHW_Unique_Maegu_34520")==-1&&!hex::characterAddon(0),
           "exact names resolve outside the original roster");
-    check(hex::enabledAddonTargets()==std::vector<int>{6,7},"detected characters are enabled by default");
-    check(hex::enabledAddonTargetForAppearance(maegu.appearance.c_str())==6&&
-          hex::enabledAddonTargetForAppearance(woosa.appearance.c_str())==7,
+    check(packTargets()==std::vector<int>{firstPackTarget,firstPackTarget+1},"detected characters are enabled by default");
+    check(hex::enabledAddonTargetForAppearance(maegu.appearance.c_str())==firstPackTarget&&
+          hex::enabledAddonTargetForAppearance(woosa.appearance.c_str())==firstPackTarget+1,
           "checked appearance fallback finds both enabled add-on characters");
     std::string error;
     hex::Profile profile;
     profile.height=.2f;
     profile.top=hex::Preset::Flat;
-    check(hex::saveAddonBodyProfile(6,profile,error)&&hex::saveAddonUnderwearHidden(6,true,error),
+    check(hex::saveAddonBodyProfile(firstPackTarget,profile,error)&&hex::saveAddonUnderwearHidden(firstPackTarget,true,error),
           "character controls save independent preferences");
-    check(hex::setCharacterAddonPackEnabled(0,false,error)&&hex::enabledAddonTargets().empty()&&
+    check(hex::setCharacterAddonPackEnabled(firstPack,false,error)&&packTargets().empty()&&
           hex::enabledAddonTargetForAppearance(maegu.appearance.c_str())==-1,
           "disabling a patch removes both characters from the active roster");
     hex::initializeCharacterAddons(root);
-    check(hex::enabledAddonTargets().empty()&&hex::addonBodyProfile(6).profile==profile&&hex::addonUnderwearHidden(6)&&
-          !hex::addonUnderwearHidden(7),"disabled states and individual preferences survive restart");
-    check(hex::setCharacterAddonPackEnabled(0,true,error)&&hex::enabledAddonTargets()==std::vector<int>{6,7},
+    check(packTargets().empty()&&hex::addonBodyProfile(firstPackTarget).profile==profile&&hex::addonUnderwearHidden(firstPackTarget)&&
+          !hex::addonUnderwearHidden(firstPackTarget+1),"disabled states and individual preferences survive restart");
+    check(hex::setCharacterAddonPackEnabled(firstPack,true,error)&&packTargets()==std::vector<int>{firstPackTarget,firstPackTarget+1},
           "re-enabling restores both selector entries and their preferences");
     {
         const auto settings=root/L"default-enabled";
@@ -202,23 +236,23 @@ int wmain(int argc,wchar_t** argv){
         }
         writePack("#defaultEnabled\t0");
         hex::initializeCharacterAddons({},routes);
-        check(hex::characterAddons().size()==2&&hex::enabledAddonTargets().empty(),
+        check(hex::characterAddons().size()==2+hex::builtInCharacters&&packTargets().empty(),
               "the mounted pack default also applies without a settings path");
         hex::initializeCharacterAddons(settings,routes);
-        check(hex::characterAddonPacks().size()==1&&hex::characterAddonPacks()[0].accepted==2&&
-              !hex::characterAddonPackEnabled(0)&&hex::enabledAddonTargets().empty()&&
+        check(hex::characterAddonPacks().size()==1+hex::builtInCharacters&&hex::characterAddonPacks()[firstPack].accepted==2&&
+              !hex::characterAddonPackEnabled(firstPack)&&packTargets().empty()&&
               hex::enabledAddonTargetForAppearance(maegu.appearance.c_str())==-1,
               "a default-off mounted pack stays available to enable and its characters start inactive");
-        check(hex::setCharacterAddonPackEnabled(0,true,error),"a default-off pack can be enabled");
+        check(hex::setCharacterAddonPackEnabled(firstPack,true,error),"a default-off pack can be enabled");
         hex::initializeCharacterAddons(settings,routes);
-        check(hex::enabledAddonTargets()==std::vector<int>{6,7},"saved on takes precedence over default off");
+        check(packTargets()==std::vector<int>{firstPackTarget,firstPackTarget+1},"saved on takes precedence over default off");
         writePack("#defaultEnabled\t1");
         hex::initializeCharacterAddons({},routes);
-        check(hex::enabledAddonTargets()==std::vector<int>{6,7},"explicit default on enables both records");
+        check(packTargets()==std::vector<int>{firstPackTarget,firstPackTarget+1},"explicit default on enables both records");
         hex::initializeCharacterAddons(settings,routes);
-        check(hex::setCharacterAddonPackEnabled(0,false,error),"a default-on pack can be disabled");
+        check(hex::setCharacterAddonPackEnabled(firstPack,false,error),"a default-on pack can be disabled");
         hex::initializeCharacterAddons(settings,routes);
-        check(hex::enabledAddonTargets().empty(),"saved off takes precedence over default on");
+        check(packTargets().empty(),"saved off takes precedence over default on");
         writePack("#defaultEnabled\t2");
         const auto badDefault=hex::scanCharacterAddons(settings/L"Characters",routes);
         check(badDefault.characters.size()==2&&badDefault.packs[0].defaultEnabled&&badDefault.messages.size()==1&&
@@ -333,6 +367,7 @@ int wmain(int argc,wchar_t** argv){
               hex::addonBodyProfile(naira444).revision!=revision,
               "turning sharing back on returns every record to the main settings as a new shape revision");
     }
+    checkBuiltInConflict(root/L"builtin-conflict");
     checkCapacity(root/L"capacity");
     std::puts("PASS: optional character roster, stock equipment, exact identity and invalid pack isolation.");
 }

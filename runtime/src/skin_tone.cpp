@@ -362,6 +362,14 @@ constexpr auto standardBody="phw_00_nude_00_0001";
 constexpr auto standardBodyModelRoute="character/model/1_pc/2_phw/nude/phw_00_nude_00_0001.pac";
 constexpr auto noUnderwearVenusBody="phw_00_nude_00_0001_damian_lnw";
 constexpr auto vanillaDamianeBody="hvw_00_nude_00_0001_damian";
+// A built-in character whose own body is set up on the female player skeleton. She takes the
+// VENUS body in VENUS mode and keeps her own body in Vanilla. CharacterScale keeps her size:
+// her own body's base scale is 1.3 and the standard female body's is 0.97.
+struct OwnVenusBody {std::string_view route,body,scale;};
+constexpr OwnVenusBody ownVenusBodies[]{
+    {"character/appearance/2_mon/cd_m0001_00_twofeet/cd_m0001_00_hexe_marie/cd_m0001_00_hexe_marie_00001.app_xml",
+     "cd_m0001_00_hexe_marie_nude_0001","1.3"},  // Hexe Marie
+};
 constexpr auto vanillaDamianePrefabRoute="character/bin__/prefab/ha_p/02_phw/nude/hvw_00_nude_00_0001_damian.prefab";
 
 // Add-ons may name NPC appearances or female player-class appearances such as Naira's.
@@ -420,6 +428,24 @@ AddonVenusAssets prepareAddonVenus(const fs::path& game,
         return prefabData(variant)&&variant.find(standardBodyModelRoute)!=variant.npos;
     };
     for(const auto& route:appearances){
+        const auto own=std::find_if(std::begin(ownVenusBodies),std::end(ownVenusBodies),
+            [&](const auto& entry){return entry.route==route;});
+        if(own!=std::end(ownVenusBodies)){
+            auto appearance=read(route);
+            const auto original=appearancePrefab(appearance,L"Nude");
+            auto body=original;
+            lowerAscii(body);
+            if(body!=own->body)continue;  // another mod changed her body: leave it alone
+            const auto quoted="\""+original+"\"";
+            const auto at=appearance.find(quoted);
+            if(at==appearance.npos||appearance.find(quoted,at+quoted.size())!=appearance.npos)continue;
+            const auto close=appearance.find('>',at);
+            if(close==appearance.npos)continue;
+            if(appearance.substr(at,close-at).find(" CharacterScale=")==std::string::npos)
+                appearance.insert(at+quoted.size()," CharacterScale=\""+std::string(own->scale)+"\"");
+            redirect(route,std::move(appearance),original,venusBody);
+            continue;
+        }
         if(!addonBodyRoute(route))continue;
         auto appearance=read(route);
         const auto original=appearancePrefab(appearance,L"Nude");
