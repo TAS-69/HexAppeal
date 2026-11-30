@@ -33,4 +33,6 @@ Vendored from the inspected ModActivator tree, https://github.com/TsudaKageyu/mi
 
 I used CrimsonForge to verify the game’s archive decoder and CDUMM to verify the character archive index layout. The skin setting reads the installed archives directly. Their MIT notices are in `CrimsonForge-MIT.txt` and `CDUMM-MIT.txt`. [CrimsonForge](https://github.com/hzeem/CrimsonForge) · [CDUMM](https://github.com/faisalkindi/CDUMM)
 
+The experimental Venus outfit refit (`src/pac_mesh.cpp`) adapts CrimsonForge's PAC mesh reading and writing: the PAR section decompression, descriptor and LOD layout recovery, vertex position, normal and tangent encoding, and its tangent calculation. CrimsonForge is MIT licensed, Copyright (c) 2026 hzeem; its notice is in `CrimsonForge-MIT.txt`.
+
 An x64 ASI loader is required to load the plugin and is not included. VENUS, Hex's preset, Instant Surgery, Legion, and game assets are not redistributed in the runtime archive.

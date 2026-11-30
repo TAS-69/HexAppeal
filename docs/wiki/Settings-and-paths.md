@@ -31,9 +31,19 @@ Saved shapes needing a missing resource wait without being silently changed. Wei
 
 **F9 → Settings → Character patches** lists the mounted add-ons. Tick or untick a pack to control whether its NPCs appear in Hex Appeal. Your choice survives an update if the pack keeps the same manifest filename. Each character keeps her saved Shape and Wardrobe. See [Character add-ons](Character-add-ons.md) for the dropdown and **Combine instances**.
 
+## Outfit refit (advanced, experimental)
+
+These settings apply to the [Venus refit](Wardrobe.md) on the Wardrobe tab.
+
+- **Refit range** (5–40 cm, default 18): how far from the skin an outfit follows the change from its own body to Venus. Lower keeps loose parts such as skirts and capes where they are; higher moves more of the outfit with the body.
+- **Skin gap** (0–10 mm, default 3): the clearance kept between a refit outfit and the skin where clipping is pushed out.
+- **Tighten loose fits** (off by default): also pulls in snug upper and lower body areas that sit far off the skin, for outfits made on a bigger body that isn't installed. It can change outfits that are meant to be loose. Outfits made on an installed bigger body are fitted without it.
+- **Most tightening** (0–40 mm, default 20): the most any area is pulled in.
+- **Defaults** restores these values. **Refit all again with these settings** redoes every refit in Hex Appeal - Venus Fits (local) with the current values; pieces that no longer need a refit go back to their original. Remount in DMM and restart afterwards.
+
 ## Saved files
 
-User preferences and logs live in `%LOCALAPPDATA%/HexAppeal/`. `profiles.ini` stores shape choices, `wardrobe.ini` stores outfit/provider preferences, `interface.ini` stores panel preferences, and `paths.ini` stores overrides. `CharacterAddons.ini` stores pack and add-on Shape preferences. `CharacterWardrobe/` stores add-on outfits. Back up the folder before troubleshooting resets. Do not share it publicly without checking paths and logs first.
+User preferences and logs live in `%LOCALAPPDATA%/HexAppeal/`. `profiles.ini` stores shape choices, `wardrobe.ini` stores outfit/provider preferences, `interface.ini` stores panel preferences, and `paths.ini` stores overrides. `CharacterAddons.ini` stores pack and add-on Shape preferences. `CharacterWardrobe/` stores add-on outfits. `refit.ini` stores the outfit refit settings, and the `Refit` folder records which refits were made and with which settings. Back up the folder before troubleshooting resets. Do not share it publicly without checking paths and logs first.
 
 ## Log
 

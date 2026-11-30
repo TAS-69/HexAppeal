@@ -11,7 +11,8 @@ inline std::string versionWarning(const char* name,const std::string& digest){
     const std::string mod=name;
     const bool verified=(mod=="Character Creator"&&verifiedCreatorVersion(digest))||
         (mod=="Spouse Overhaul"&&(digest=="653a650945ee0fcfd5e3c70bf584b27a860bda88098e58e44abd4715b8df4513"||
-                                 digest=="d0e4ee5165becebe75bcb24d253de4eef5b8b67ab1444e8420d82b8cc07f75da"));
+                                 digest=="d0e4ee5165becebe75bcb24d253de4eef5b8b67ab1444e8420d82b8cc07f75da"||
+                                 digest=="86acd5fdc9898094689753c3c65f7173bc219d84b002d687ec45db46cecfd87b"));  // 0.6.1
     if(verified)return {};
     return "This version of "+mod+" has not been verified. Functionality is not guaranteed. Outfit hooks are checked separately.";
 }

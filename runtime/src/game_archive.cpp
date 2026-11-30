@@ -142,6 +142,9 @@ std::string decodeBlock(string_view data,size_t size){
 }
 
 uint32_t gameArchiveNameHash(std::string_view name){return fileSeed(name);}
+std::string decodeGameArchiveBlock(std::string_view data,size_t size){
+    try{return decodeBlock(data,size);}catch(const std::exception&){return {};}
+}
 
 std::string readLooseGameAsset(const std::filesystem::path& path) try{
     std::error_code error;

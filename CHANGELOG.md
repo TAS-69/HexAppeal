@@ -1,5 +1,13 @@
 # Changes
 
+## 1.1.8
+
+- New and **experimental: Venus refit** on the Wardrobe tab. Hex Appeal checks the outfit the selected character is wearing and says whether it already fits Venus Body for Damiane. **Refit outfit for VENUS** moves pieces made for another body (the vanilla body or an installed body mod such as DamiElf) onto Venus and pushes out clipping the piece wasn't designed with. Pieces already made for Venus are left alone. Each item is listed under **Outfit details** with its mod, the body it was made for and what changed.
+- Refits go to a local DMM mod, **Hex Appeal - Venus Fits (local)**, made on your PC from your installed files. Enable it in DMM once, then remount and restart after each refit. The refit is built into the plugin; nothing else needs installing.
+- **F9 → Settings → Outfit refit (advanced, experimental)** sets the refit range, the skin gap and optional tightening for outfits made on a bigger body that isn't installed. Changing them marks older refits, and **Refit all again with these settings** replaces them. A piece that no longer needs a refit goes back to its original.
+- The refit is automatic and not tuned for every outfit, body mod or setup. Some pieces can still clip, sit loose or look stretched, especially rigid armour and cloth with physics.
+- Spouse Overhaul **0.6.1** is now a verified version.
+
 ## 1.1.7
 
 - Hexe Marie is built into Hex Appeal. She's listed under White Crow with her own Shape and Wardrobe profile: Height, Weight, Hide outfit, saved outfits and the **[HA] Wardrobe** Interact prompt. She's recognised as the boss and when Dusk and Dawn summons her as a companion.

@@ -7,6 +7,7 @@
 #include "wardrobe_snapshot.h"
 #include "spouse_interaction.h"
 #include "character_addons.h"
+#include "outfit_refit.h"
 #include "core/log.h"
 #include "gui/menu.h"
 #include "core/state.h"
@@ -692,6 +693,7 @@ struct GearResult {
     GearCatalog stock,local,combined;
     bool partial=false;
 };
+static GearCatalog refitItemNames;
 struct GearTask {
     GearRequest input;
     GearResult previous;
@@ -818,6 +820,7 @@ static void wardrobeGear(hex::Runtime& runtime,int witch,const hex::WardrobeEdit
         }
     }
     const bool current=sameSource(displayed)&&equipment.combined!=nullptr;
+    if(current)refitItemNames=equipment.combined;
     const bool loading=gearState.load()!=GearState::Idle;
     const auto& catalog=current?*equipment.combined:emptyCatalog;
     const bool loaded=!catalog.empty();
@@ -934,6 +937,147 @@ static void wardrobeGear(hex::Runtime& runtime,int witch,const hex::WardrobeEdit
     ImGui::EndChild();
     ImGui::EndTable();
 }
+static std::string refitKey(const std::string& name,const hex::OutfitParts& parts,const hex::OutfitRefitSettings& s){
+    std::string key=name+'|';
+    for(const auto& part:parts){key+=part;key+=',';}
+    return key+'|'+std::to_string(s.rangeCm)+'/'+std::to_string(s.gapMm)+'/'+std::to_string(int(s.tighten))+'/'+std::to_string(s.tightenMaxMm);
+}
+static std::string refitPartLabel(const std::string& part){
+    const auto* item=refitItemNames?refitItemNames->forPart(part):nullptr;
+    const auto slot=hex::outfitSlotForPart(part);
+    if(item&&!item->name.empty())return item->name+(slot.empty()?"":" ("+slot+")");
+    return (slot.empty()?std::string("Outfit piece"):slot)+": "+part;
+}
+static bool refitInstalled(const hex::OutfitRefitLine& l){return l.state=="refit"||(l.state=="needs"&&l.installed!="none");}
+static void refitLineText(const hex::OutfitRefitLine& l,bool multiple){
+    ImVec4 colour=muted;std::string text;
+    if(l.state=="refit"){colour=green;text="Refit for Venus";}
+    else if(l.state=="needs"&&l.installed=="enabled"&&l.current=="0"){colour=gold;text="Refit installed, made with other settings";}
+    else if(l.state=="needs"&&l.installed=="enabled"){colour=green;text="Refit installed";}
+    else if(l.state=="needs"&&l.installed=="disabled"){colour=gold;text="Refit made, but \"Hex Appeal - Venus Fits (local)\" is not enabled in DMM";}
+    else if(l.state=="needs"){colour=gold;text="Needs a refit for Venus";}
+    else if(l.state=="fits"){colour=green;text="Fits Venus";}
+    else if(l.state=="loose")text="Does not follow the body; left as is";
+    else if(l.state=="unsupported")text="This mesh type cannot be refit; left as is";
+    else if(l.state=="kept")text="Kept as is: a refit would clip more";
+    else if(l.state=="missing"){colour=errorColour;text="Not found in the game or your mods";}
+    else {colour=errorColour;text="Could not be checked";}
+    if(multiple)text=l.model+": "+text;
+    ImGui::Indent(14*scale);
+    ImGui::TextColored(colour,"%s",text.c_str());
+    std::string more;
+    if(!l.madeFor.empty()&&l.madeFor!="Venus"&&l.state!="fits")more+="Made for "+l.madeFor;
+    if(!l.detail.empty()&&(l.state!="needs"||l.installed=="none")){if(!more.empty())more+=". ";more+=l.detail;}
+    if(!more.empty())ImGui::TextWrapped("%s",more.c_str());
+    ImGui::Unindent(14*scale);
+}
+static void outfitRefitControl(hex::Runtime& runtime){
+    const int witch=wardrobeTarget(runtime);
+    const auto refit=hex::outfitRefitStatus();
+    const auto settings=hex::outfitRefitSettings();
+    const auto worn=witch>=0?hex::outfitSlotParts(hex::wardrobeEditorStatus(witch).slots):hex::OutfitParts{};
+    const std::vector<std::string> parts(worn.begin(),worn.end());
+    const auto* addon=witch>=0?hex::characterAddon(witch):nullptr;
+    const std::string name=witch<0?std::string():addon?addon->label:std::string(hex::witches[witch].name);
+    const auto key=refitKey(name,worn,settings);
+    ImGui::Spacing();ImGui::Separator();ImGui::Spacing();ImGui::TextColored(gold,"VENUS REFIT");
+    ImGui::SameLine();ImGui::TextDisabled("Experimental");
+    tip("Experimental. The refit is automatic and is not tuned for every outfit, body mod or setup: some pieces can still clip, "
+        "sit loose or look stretched. Results are local to your PC and can be removed by disabling or deleting the mod in DMM.");
+    // Check the worn outfit by itself once it has settled, and again after a refit.
+    static std::string settlingKey,attemptKey;
+    static uint64_t settledSince=0,attemptAt=0;
+    const auto now=GetTickCount64();
+    if(key!=settlingKey){settlingKey=key;settledSince=now;}
+    const bool checked=refit.check.key==key&&refit.check.finished;
+    const bool refitSinceCheck=(refit.refit.finished&&refit.refit.finishedAt>refit.check.finishedAt)||
+                               (refit.all.finished&&refit.all.finishedAt>refit.check.finishedAt);
+    if(refit.helperReady&&!refit.running&&!parts.empty()&&now-settledSince>1500&&(!checked||refitSinceCheck)&&
+       (attemptKey!=key||now-attemptAt>10000||refitSinceCheck)){
+        attemptKey=key;attemptAt=now;std::string error;
+        if(!hex::startOutfitRefit(name,key,parts,hex::OutfitRefitMode::Check,error))LOG("Outfit check could not start: %s",error.c_str());
+    }
+    int needs=0,installedOld=0,installedOff=0,installed=0,clean=0;
+    if(checked&&!refit.check.failed)for(const auto& l:refit.check.lines){
+        if(l.state=="needs"&&l.installed=="none")++needs;
+        else if(l.state=="needs"&&l.installed=="disabled")++installedOff;
+        else if(l.state=="needs"&&l.current=="0")++installedOld;
+        else if(l.state=="needs")++installed;
+        else if(l.state=="fits"||l.state=="loose"||l.state=="unsupported"||l.state=="kept")++clean;
+    }
+    const bool nothingToDo=checked&&!refit.check.failed&&needs+installedOld+installedOff+installed==0;
+    const char* label=refit.running&&refit.runningMode!=hex::OutfitRefitMode::Check?"Refitting...":
+                      installedOld&&!needs?"Refit again with current settings":installed&&!needs&&!installedOff?"Refit again":"Refit outfit for VENUS";
+    ImGui::BeginDisabled(witch<0||parts.empty()||refit.running||!refit.helperReady||nothingToDo);
+    if(ImGui::SmallButton(label)){
+        std::string error;
+        if(!hex::startOutfitRefit(name,key,parts,hex::OutfitRefitMode::Refit,error))runtime.model.message=error;
+    }
+    record("refitOutfit");
+    ImGui::EndDisabled();
+    tip(!refit.helperReady?refit.helperDetail.c_str():witch<0?"Select one character.":nothingToDo?"Nothing in this outfit needs a refit for Venus.":
+        "Fits the outfit pieces this character wears to Venus Body for Damiane. Each piece is checked against the installed bodies "
+        "to find the one it was made for, moved to Venus, and any clipping it was not designed with is pushed out. Pieces already "
+        "made for Venus are left alone, and refitting again replaces earlier refits. Results go to the local DMM mod "
+        "\"Hex Appeal - Venus Fits (local)\": enable it once, then remount in DMM and restart the game. Range and gap are under "
+        "Settings > Outfit refit (advanced, experimental).");
+    if(!refit.helperReady){ImGui::SameLine();ImGui::TextColored(errorColour,"(!)");tip(refit.helperDetail.c_str());return;}
+    if(witch<0){ImGui::TextDisabled("Select one character to check her outfit.");return;}
+    if(parts.empty()){ImGui::TextDisabled("%s is not wearing any outfit pieces.",name.c_str());return;}
+    if(vanillaBody)ImGui::TextColored(gold,"Vanilla body option: the witches keep their own bodies, so refits fit Damiane's body only.");
+    if(refit.running&&refit.runningKey==key)
+        ImGui::TextDisabled(refit.runningMode==hex::OutfitRefitMode::Check?"Checking %s's outfit...":"Refitting %s's outfit...",name.c_str());
+    else if(refit.running)ImGui::TextDisabled("Busy with another refit or check...");
+    else if(!checked)ImGui::TextDisabled("Checking %s's outfit shortly...",name.c_str());
+    // Last refit for this outfit.
+    if(refit.refit.finished&&refit.refit.witch==name){
+        if(refit.refit.failed)ImGui::TextColored(errorColour,"Refit failed: %s",refit.refit.error.c_str());
+        else if(refit.refit.written||refit.refit.removed){
+            std::string text="Last refit: "+std::to_string(refit.refit.written)+" piece(s) written";
+            if(refit.refit.removed)text+=", "+std::to_string(refit.refit.removed)+" old refit(s) removed";
+            text+=" in "+std::to_string(refit.refit.seconds)+" s. Remount in DMM and restart the game to see it.";
+            ImGui::TextColored(gold,"%s",text.c_str());
+            if(!refit.refit.outputEnabled)ImGui::TextColored(gold,"Then enable \"Hex Appeal - Venus Fits (local)\" in DMM (Refresh first if it is new).");
+            tip(("Written to "+refit.refit.output).c_str());
+        }
+    }
+    if(!checked)return;
+    if(refit.check.failed){ImGui::TextColored(errorColour,"Outfit check failed: %s",refit.check.error.c_str());return;}
+    if(nothingToDo)ImGui::TextColored(green,"%s's outfit already fits Venus. No refit needed.",name.c_str());
+    else{
+        if(needs)ImGui::TextColored(gold,"%d piece(s) need a refit for Venus.",needs);
+        if(installedOld)ImGui::TextColored(gold,"%d refit(s) were made with other settings. Refit again to replace them.",installedOld);
+        if(installedOff)ImGui::TextColored(gold,"%d refit(s) are made, but \"Hex Appeal - Venus Fits (local)\" is not enabled in DMM.",installedOff);
+        if(installed&&!needs&&!installedOld&&!installedOff){
+            ImGui::TextColored(green,"%s's outfit is refit for Venus.",name.c_str());
+            ImGui::TextDisabled("If you refit since your last DMM mount, remount and restart to see it.");
+        }
+    }
+    // Per worn item: in-game name, source mod and what applies to each of its meshes. Collapsed by default.
+    size_t items=0;
+    for(const auto& part:parts)
+        for(const auto& l:refit.check.lines)if(l.part==part){++items;break;}
+    if(!items)return;
+    const bool open=ImGui::TreeNodeEx("refitDetails",ImGuiTreeNodeFlags_None,"Outfit details (%zu item%s)",items,items==1?"":"s");
+    record("refitDetails");
+    tip("Each worn item, the mod it comes from, and whether it fits Venus or needs a refit.");
+    if(!open)return;
+    for(const auto& part:parts){
+        std::vector<const hex::OutfitRefitLine*> lines;
+        for(const auto& l:refit.check.lines)if(l.part==part)lines.push_back(&l);
+        if(lines.empty())continue;
+        ImGui::PushID(part.c_str());
+        ImGui::Bullet();ImGui::SameLine();ImGui::TextUnformatted(refitPartLabel(part).c_str());
+        std::string sources;
+        for(const auto* l:lines)if(!l->source.empty()&&sources.find(l->source)==std::string::npos)sources+=(sources.empty()?"":", ")+l->source;
+        tip((part+(sources.empty()?std::string():"\nFrom: "+sources)).c_str());
+        if(!sources.empty()){ImGui::Indent(14*scale);ImGui::TextDisabled("From %s",sources.c_str());ImGui::Unindent(14*scale);}
+        for(const auto* l:lines)refitLineText(*l,lines.size()>1);
+        ImGui::PopID();
+    }
+    ImGui::TreePop();
+    (void)clean;
+}
 static void wardrobeControls(hex::Runtime& runtime){
     ImGui::TextColored(gold,"OUTFIT");outfitControl();
     const auto witch=wardrobeTarget(runtime);
@@ -946,6 +1090,7 @@ static void wardrobeControls(hex::Runtime& runtime){
     if(witch<0)tip("Select one character.");
     else if(status.spouseCombatActive)tip("Spouse Overhaul owns the active Combat Gear profile.");
     wardrobeSlotsControl(runtime);providerWardrobeControls(runtime);equippedItemControls(runtime,false);
+    outfitRefitControl(runtime);
     ImGui::Spacing();ImGui::Separator();ImGui::Spacing();ImGui::TextColored(gold,"OUTFIT VISIBILITY");outfitHiddenControl(runtime);
     ImGui::Spacing();ImGui::Separator();ImGui::Spacing();ImGui::TextColored(gold,"BASE UNDERWEAR");
     underwearControl(runtime);ImGui::TextDisabled("Hides base underwear and linked outfit parts.");
@@ -966,6 +1111,60 @@ static void selectCharacter(hex::Runtime& runtime,int target){
         addonCharacterTarget=target;
         addonDraft=hex::addonBodyProfile(target).profile;
     }
+}
+static void outfitRefitSettings(hex::Runtime& runtime){
+    const bool expanded=ImGui::CollapsingHeader("Outfit refit (advanced, experimental)");record("refitSettings");
+    if(!expanded)return;
+    static hex::OutfitRefitSettings draft;static bool loaded=false;
+    if(!loaded){draft=hex::outfitRefitSettings();loaded=true;}
+    bool save=false;
+    ImGui::SetNextItemWidth(200*scale);
+    ImGui::SliderInt("Refit range",&draft.rangeCm,hex::minimumRefitRangeCm,hex::maximumRefitRangeCm,"%d cm",ImGuiSliderFlags_AlwaysClamp);
+    save|=ImGui::IsItemDeactivatedAfterEdit();record("refitRange");
+    tip("How far from the skin an outfit follows the change from its own body to Venus. Lower keeps loose parts such as skirts and "
+        "capes where they are; higher moves more of the outfit with the body. Default 18 cm.");
+    ImGui::SetNextItemWidth(200*scale);
+    ImGui::SliderInt("Skin gap",&draft.gapMm,0,hex::maximumRefitGapMm,"%d mm",ImGuiSliderFlags_AlwaysClamp);
+    save|=ImGui::IsItemDeactivatedAfterEdit();record("refitGap");
+    tip("Clearance kept between a refit outfit and the skin where clipping is pushed out. Default 3 mm.");
+    if(ImGui::Checkbox("Tighten loose fits",&draft.tighten))save=true;
+    record("refitTighten");
+    tip("Also pulls in snug upper and lower body areas that sit far off the skin, for outfits made on a bigger body that is not "
+        "installed. Off by default: it can change outfits that are meant to be loose. Outfits made on an installed bigger body "
+        "are fitted without this.");
+    ImGui::BeginDisabled(!draft.tighten);
+    ImGui::SetNextItemWidth(200*scale);
+    ImGui::SliderInt("Most tightening",&draft.tightenMaxMm,0,hex::maximumRefitTightenMm,"%d mm",ImGuiSliderFlags_AlwaysClamp);
+    save|=ImGui::IsItemDeactivatedAfterEdit();record("refitTightenMax");
+    ImGui::EndDisabled();
+    tip("The most any area is pulled in. Default 20 mm.");
+    if(ImGui::SmallButton("Defaults")){draft=hex::OutfitRefitSettings{};save=true;}
+    record("refitDefaults");
+    if(save){std::string error;if(!hex::saveOutfitRefitSettings(draft,error))runtime.model.message=error;}
+    const auto status=hex::outfitRefitStatus();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(status.running||!status.helperReady);
+    if(ImGui::SmallButton("Refit all again with these settings")){
+        std::string error;
+        if(!hex::startOutfitRefit("all refit outfits","all",{},hex::OutfitRefitMode::RefitAll,error))runtime.model.message=error;
+    }
+    record("refitAll");
+    ImGui::EndDisabled();
+    tip("Redoes every refit already in \"Hex Appeal - Venus Fits (local)\" with the values above and replaces the old ones. "
+        "Pieces that no longer need a refit go back to their original. Then remount in DMM and restart the game.");
+    if(status.running&&status.runningMode==hex::OutfitRefitMode::RefitAll)ImGui::TextDisabled("Refitting all refit outfits again...");
+    else if(status.all.finished){
+        if(status.all.failed)ImGui::TextColored(errorColour,"Refit all again failed: %s",status.all.error.c_str());
+        else if(!status.all.written&&!status.all.removed)ImGui::TextDisabled("No refits to redo yet.");
+        else{
+            std::string text="Refit again: "+std::to_string(status.all.written)+" piece(s) written";
+            if(status.all.removed)text+=", "+std::to_string(status.all.removed)+" back to their original";
+            text+=" in "+std::to_string(status.all.seconds)+" s. Remount in DMM and restart the game.";
+            ImGui::TextColored(gold,"%s",text.c_str());
+        }
+    }
+    if(status.helperReady)ImGui::TextDisabled("%s",status.helperDetail.c_str());
+    else ImGui::TextColored(errorColour,"%s",status.helperDetail.c_str());
 }
 static void characterPatchControls(hex::Runtime& runtime){
     const bool expanded=ImGui::CollapsingHeader("Character patches");record("characterPatches");
@@ -1238,7 +1437,17 @@ void Render(const hex::GraphicsReportSource& graphics){
             constexpr std::string_view prefix="Hex Appeal - ";
             if(label.size()>prefix.size()&&label.substr(0,prefix.size())==prefix)label.remove_prefix(prefix.size());
             const bool active=selectedAddon&&selectedAddon->pack==addon.pack;
-            pick(label.data(),active?selected:target,target);
+            ImGui::PushID(target);
+            if(ImGui::Selectable(label.data(),active,0,{0,33*scale})&&!active){
+                // Open the entry on a member who is nearby, so its page isn't waiting for an absent character.
+                int entry=target;
+                for(const int member:roster)
+                    if(hex::characterAddon(member)->pack==addon.pack&&hex::addonWardrobeStatus(member).actorSeen){entry=member;break;}
+                selectCharacter(r,entry);
+            }
+            record("target"+std::to_string(target));
+            tip(label.data());
+            ImGui::PopID();
         }
     };
     const auto characterHeader=[&]{
@@ -1287,6 +1496,22 @@ void Render(const hex::GraphicsReportSource& graphics){
                     }
                 }
                 ImGui::EndCombo();
+            }
+            if(packPicker){
+                // Checked twice a second: large packs list many characters.
+                static int hintTarget=-1;
+                static uint64_t hintAt=0;
+                static std::string nearby;
+                const auto now=GetTickCount64();
+                if(hintTarget!=addonCharacterTarget||now-hintAt>=500){
+                    hintTarget=addonCharacterTarget;hintAt=now;nearby.clear();
+                    if(!hex::addonWardrobeStatus(addonCharacterTarget).actorSeen)
+                        for(const int target:roster)
+                            if(target!=addonCharacterTarget&&samePack(target)&&hex::addonWardrobeStatus(target).actorSeen){
+                                nearby=hex::characterAddon(target)->label;break;
+                            }
+                }
+                if(!nearby.empty())ImGui::TextColored(gold,"%s is nearby. Choose her in the list above.",nearby.c_str());
             }
         }else{
             ImGui::AlignTextToFramePadding();
@@ -1380,6 +1605,7 @@ void Render(const hex::GraphicsReportSource& graphics){
             tip(rangeAvailable?"Applies to outfit assembly and visibility, including base underwear. Higher values can update more loaded characters. 0 uses the original game-driven updates.":
                 "The loaded Crimson Desert build has no checked loaded-actor scan. Outfit updates still follow the game's normal actor updates.");
             characterPatchControls(r);
+            outfitRefitSettings(r);
             pinSettings(r);
             skinSettings(r);
             dependencySettings(r);

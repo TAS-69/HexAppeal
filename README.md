@@ -1,12 +1,12 @@
 <p align="center"><img src="docs/assets/banner.png" alt="Hex Appeal — Even dark magic deserves better curves" width="100%"></p>
 <p align="center"><b>VENUS. HEX. FLAT. Your questionable little blend of all three.</b></p>
-<p align="center"><img src="https://img.shields.io/badge/VERSION-1.1.7-631d48?style=for-the-badge&amp;labelColor=201525" alt="Version 1.1.7"> <img src="https://img.shields.io/badge/ORIGINAL_CODE-0BSD-dcb782?style=for-the-badge&amp;labelColor=201525" alt="Original code: 0BSD"> <img src="https://img.shields.io/badge/OPEN_PANEL-F9-c35a94?style=for-the-badge&amp;labelColor=201525" alt="Open panel: F9"></p>
+<p align="center"><img src="https://img.shields.io/badge/VERSION-1.1.8-631d48?style=for-the-badge&amp;labelColor=201525" alt="Version 1.1.8"> <img src="https://img.shields.io/badge/ORIGINAL_CODE-0BSD-dcb782?style=for-the-badge&amp;labelColor=201525" alt="Original code: 0BSD"> <img src="https://img.shields.io/badge/OPEN_PANEL-F9-c35a94?style=for-the-badge&amp;labelColor=201525" alt="Open panel: F9"></p>
 
 Applies Venus Body for Damiane to every witch in Crimson Desert. Because even dark magic deserves better curves.
 
 Choose **VENUS** for the witches or keep their original **Vanilla** bodies. Press **F9** to mix shapes, adjust Height and Weight, and save a look in Wardrobe.
 
-**Version 1.1.7** adds Hexe Marie as a built-in character with Shape and Wardrobe, including when Dusk and Dawn summons her as a companion. It keeps 1.1.6's support for Crimson Desert 2.06.00 on Steam and the Epic Games Store and 1.1.4's fix for F9 on some NVIDIA setups. It builds on 1.1.3, which checks for supported game functions after a Crimson Desert update, restores the wearer names on default witch outfit pieces and supports character packs, now up to 249 records. The startup log records the exact build, and **F9 → Log → Save report** collects graphics details on demand. Disable the previous package and ASI before installing. See the [changelog](CHANGELOG.md) for details.
+**Version 1.1.8** adds an experimental Venus refit to the Wardrobe tab: it checks the outfit a character wears and can fit pieces made for other bodies onto Venus Body for Damiane. It keeps 1.1.7's built-in Hexe Marie, 1.1.6's support for Crimson Desert 2.06.00 on Steam and the Epic Games Store and 1.1.4's fix for F9 on some NVIDIA setups. It builds on 1.1.3, which checks for supported game functions after a Crimson Desert update, restores the wearer names on default witch outfit pieces and supports character packs, now up to 249 records. The startup log records the exact build, and **F9 → Log → Save report** collects graphics details on demand. Disable the previous package and ASI before installing. See the [changelog](CHANGELOG.md) for details.
 
 **[Downloads](https://github.com/TAS-69/HexAppeal/releases) · [Install](docs/wiki/Installation.md) · [Player guide](docs/wiki/Home.md) · [Wardrobe SDK](docs/wiki/SDK-quick-start.md) · [Requirements & credits](DEPENDENCIES-AND-REFERENCES.md)**
 
@@ -26,14 +26,14 @@ Supported human forms: **Lyselia, Bari, Areciel, Elowen, Sylvia, White Crow and 
 ## Get started
 
 1. Install **DMM** and **Instant Surgery**. Add **Hex's Hentai Preset** for HEX; add one **Venus Body for Damiane** variant (Human Body or Elf Body) if choosing VENUS. DMM includes ASI loader installation.
-2. Close the game and import **HexAppeal-1.1.7.zip** into **Definitive Mod Manager**. Enable exactly **[01] VENUS** or **[02] Vanilla**, plus its ASI switch, then mount once. When upgrading, delete the previous Hex Appeal package in DMM first, not just disable it: DMM can otherwise install the older plugin. Keep your saved settings. See [upgrading](docs/wiki/Installation.md#update-or-remove).
+2. Close the game and import **HexAppeal-1.1.8.zip** into **Definitive Mod Manager**. Enable exactly **[01] VENUS** or **[02] Vanilla**, plus its ASI switch, then mount once. When upgrading, delete the previous Hex Appeal package in DMM first, not just disable it: DMM can otherwise install the older plugin. Keep your saved settings. See [upgrading](docs/wiki/Installation.md#update-or-remove).
 3. Load a save near a witch and press **F9**. Check **Settings → Dependencies & paths** if something is unavailable.
 
 The [installation guide](docs/wiki/Installation.md) covers packages and priorities. Players need no Python or outfit setup; Python is needed for building tools.
 
 ## Character packs
 
-The 1.1.7 release bundle includes the optional packs for **Alida, Naira, Nevra Yailar, Rucchia, Selvia, and Woosa & Maegu**, unchanged from 1.1.3. Woosa & Maegu 1.0.1 has one F9 sidebar entry with a dropdown. Each character keeps her own saved look. Naira and Rucchia can share settings between their game records or edit them separately. See [Character add-ons](docs/wiki/Character-add-ons.md) for pack versions and installation.
+The 1.1.8 release bundle includes the optional packs for **Alida, Naira, Nevra Yailar, Rucchia, Selvia, and Woosa & Maegu**, unchanged from 1.1.3. Woosa & Maegu 1.0.1 has one F9 sidebar entry with a dropdown. Each character keeps her own saved look. Naira and Rucchia can share settings between their game records or edit them separately. See [Character add-ons](docs/wiki/Character-add-ons.md) for pack versions and installation.
 
 ## In game
 
@@ -53,6 +53,6 @@ Base underwear does not remove arbitrary geometry from other outfits. Each provi
 - **Graphics compatibility.** A player on an NVIDIA RTX 5070 who saw the UI shimmer confirmed that Hex Appeal 1.1.2 resolved it with DLSS Frame Generation enabled, and later confirmed a 1.1.3 test build. Another NVIDIA player, whose game presents through NvPresent64.dll, confirmed that F9 and the Wardrobe appear with the 1.1.4 fix. On setups where 1.1.3 already drew, 1.1.4 draws the same way.
 - **To report a problem**, send the file from **F9 → Log → Save report**. It includes the exact build, diagnostic checks and graphics settings. If the game closes before you can open F9, or F9 won’t open, send `%LOCALAPPDATA%\HexAppeal\HexAppeal.log`.
 
-**Validation.** The current build passes 33 offline runtime checks and 58 helper tests. 1.1.7 runs the same code as a test build that was live-tested on Crimson Desert 2.06.00 with a full mod loadout and Dusk and Dawn companions. The 1.1.3 release ZIP was imported through DMM and tested with both body options. See the [1.1.7 verification record](docs/VERIFICATION-1.1.7.md) for the test scope and checksums.
+**Validation.** The current build passes 33 offline runtime checks and 58 helper tests. 1.1.8 was checked in game on Crimson Desert 2.06.00 with a full mod loadout, where its Venus refit fitted an outfit to Venus. The 1.1.3 release ZIP was imported through DMM and tested with both body options. See the [1.1.8 verification record](docs/VERIFICATION-1.1.8.md) for the test scope and checksums.
 
 Downloaded bodies, presets, plugins and outfit files are **external dependencies**. They are not included here. My code and SDK are **0BSD**; compiled overlay/library adaptations retain their own notices. Original witch bodies, underwear and default garment resources remain Pearl Abyss content. Thanks to **Kasprutz, Hex0x0, AlexeySova, Vincent1681**, and everyone credited in [dependency use & credits](DEPENDENCIES-AND-REFERENCES.md).

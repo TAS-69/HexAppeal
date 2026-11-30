@@ -34,6 +34,16 @@ Untick the box to give Hex Appeal control for all witches. With **Hide outfit** 
 
 The switch cannot remove geometry embedded inside another mesh or reconstruct omitted skin. Outfit-specific removal needs independently addressable parts, authored alternatives or a checked provider renderer. See [SDK asset patches](SDK-asset-patches.md) and [advanced examples](SDK-examples.md).
 
+## Venus refit (experimental)
+
+The **VENUS REFIT** block on the Wardrobe tab checks the outfit the selected character wears, about a second and a half after it changes. It either says the outfit already fits Venus Body for Damiane or how many pieces need a refit. **Outfit details** (collapsed) lists each item with the mod it comes from, the body it was made for and what a refit would change.
+
+**Refit outfit for VENUS** fits the pieces that need it. For each piece Hex Appeal finds the installed mesh, works out which installed body it was made for (the vanilla body or a Damiane body mod such as DamiElf), moves it from that body to Venus and pushes out any clipping it wasn't designed with. Pieces made for Venus, and pieces that hang loose, are left alone. Gloves, boots and armour that are meant to sit inside the body, where the game hides the skin, keep that depth.
+
+Refits are written to a local DMM mod, **Hex Appeal - Venus Fits (local)**, made on your PC from your installed files. Enable it in DMM once, then remount and restart after each refit. Refitting again replaces earlier refits; disable or delete the mod in DMM to undo them all. The witches wear this body in **[01] VENUS**; with **[02] Vanilla** they keep their own bodies, so refits only change Damiane.
+
+This is experimental and automatic. It isn't tuned for every outfit, body mod or setup, and some pieces can still clip, sit loose or look stretched, especially rigid armour and cloth with physics. Range, gap and tightening are under [Settings](Settings-and-paths.md).
+
 ## Hide outfit
 
 **Hide outfit** changes visibility for equipped clothing slots. **Outfit slots** also lets you hide one slot at a time. Both controls leave the equipped and saved part IDs in their slots. Base underwear stays separate. See [Hide outfit](Outfit-Visibility.md) and [provider setup](SDK-Outfit-Visibility.md).

@@ -1,12 +1,13 @@
 # Releases and versioning
 
-**The current release is 1.1.7.** Every public version is listed below, newest first. The [changelog](../../CHANGELOG.md) has the full notes for each one.
+**The current release is 1.1.8.** Every public version is listed below, newest first. The [changelog](../../CHANGELOG.md) has the full notes for each one.
 
 ## Release history
 
 | Version | Released | Highlights |
 | --- | --- | --- |
-| **1.1.7** | 29 Nov 2026 | Hexe Marie is built in, with Shape and Wardrobe, the Venus body in VENUS mode and her own body in Vanilla. She works as a Dusk and Dawn companion. Character packs can use 249 records. Source updated. |
+| **1.1.8** | 30 Nov 2026 | Experimental Venus refit on the Wardrobe tab, with advanced settings. Spouse Overhaul 0.6.1 verified. Source updated. |
+| 1.1.7 | 29 Nov 2026 | Hexe Marie is built in, with Shape and Wardrobe, the Venus body in VENUS mode and her own body in Vanilla. She works as a Dusk and Dawn companion. Character packs can use 249 records. Source updated. |
 | 1.1.6 | 28 Nov 2026 | Works with the Epic Games Store version of Crimson Desert 2.06.00: 2.06 is recognised by the game's code instead of the Steam executable. Shape no longer shows Ready on a build whose game addresses were not found. Source updated. |
 | 1.1.5 | 27 Nov 2026 | Crimson Desert 2.06.00 support for Shape, Wardrobe and the native **[HA] Wardrobe**. Sylvia keeps Shape when another mod renames her body. Body warnings show only on the witch they apply to. Source updated. |
 | 1.1.4 | 25 Nov 2026 | F9 and **[HA] Wardrobe** appear on NVIDIA setups where NvPresent64.dll handles the game's frames. If the menu can't draw, the log says why. Source updated. |
@@ -25,12 +26,12 @@
 | 1.0.1 | 18 Nov 2026 | VENUS and Vanilla body choices in one download. Fixes a world-load crash and invisible witches. Wider preset discovery. |
 | 1.0.0 | 16 Nov 2026 | First release: the VENUS body option for the witches, HEX / baseline / FLAT blending, Height and Weight, Hide outfit, Wardrobe and its SDK. |
 
-Each release is one player download, `HexAppeal-<version>.zip`, containing the runtime, both body choices and the default outfit refits. The optional **Source** and **Wardrobe SDK** downloads were published with 1.0.0 to 1.0.4 and again with 1.1.2 and 1.1.3. 1.1.4 to 1.1.7 update the Source and keep the 1.1.3 SDK. The 1.1.3 to 1.1.7 releases also have a bundle with the player ZIP, Source, Wardrobe SDK and six [character packs](Character-add-ons.md).
+Each release is one player download, `HexAppeal-<version>.zip`, containing the runtime, both body choices and the default outfit refits. The optional **Source** and **Wardrobe SDK** downloads were published with 1.0.0 to 1.0.4 and again with 1.1.2 and 1.1.3. 1.1.4 to 1.1.8 update the Source and keep the 1.1.3 SDK. The 1.1.3 to 1.1.8 releases also have a bundle with the player ZIP, Source, Wardrobe SDK and six [character packs](Character-add-ons.md).
 
-Superseded downloads stay under Old files on Nexus. Checksums and the verification records ([1.1.7](../VERIFICATION-1.1.7.md), [1.1.6](../VERIFICATION-1.1.6.md), [1.1.5](../VERIFICATION-1.1.5.md), [1.1.4](../VERIFICATION-1.1.4.md), [1.1.3](../VERIFICATION-1.1.3.md), [1.1.2](../VERIFICATION-1.1.2.md), [1.0.2](../VERIFICATION-1.0.2.md), [1.0.1](../VERIFICATION-1.0.1.md), [1.0.0](../VERIFICATION-1.0.0.md)) identify the exact files.
+Superseded downloads stay under Old files on Nexus. Checksums and the verification records ([1.1.8](../VERIFICATION-1.1.8.md), [1.1.7](../VERIFICATION-1.1.7.md), [1.1.6](../VERIFICATION-1.1.6.md), [1.1.5](../VERIFICATION-1.1.5.md), [1.1.4](../VERIFICATION-1.1.4.md), [1.1.3](../VERIFICATION-1.1.3.md), [1.1.2](../VERIFICATION-1.1.2.md), [1.0.2](../VERIFICATION-1.0.2.md), [1.0.1](../VERIFICATION-1.0.1.md), [1.0.0](../VERIFICATION-1.0.0.md)) identify the exact files.
 
 ## How versions are numbered
 
 Each public release takes the next number after the last public one, and a number is never reused. Development builds use their own `DEV_VERSION`, so ordinary edits, commits and test builds never change the public number. Packaging never increments it automatically.
 
-API table versions describe SDK compatibility independently of either number. Tags use the `v1.1.7` style.
+API table versions describe SDK compatibility independently of either number. Tags use the `v1.1.8` style.

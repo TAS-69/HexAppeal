@@ -2,7 +2,7 @@
 
 ## Checked references
 
-Last reviewed **29 November 2026**. These versions were used for local checks.
+Last reviewed **30 November 2026**. These versions were used for local checks.
 
 | Component | Checked version | Scope |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Last reviewed **29 November 2026**. These versions were used for local checks.
 | Hex's Hentai Preset | **1.3**, with **1.2** retained | External preset parsing and regional shaping; 1.3 is preferred |
 | Two Reasons Body Physics | **1.0.7** | Optional pose interface and coordinated update acknowledgement. On 2.06 the handoff waits for updated Instant Surgery and Two Reasons releases. |
 | Character Creator | **9.1.41**, **9.1.42** | Optional hook coexistence, startup, shaping, Wardrobe and base visibility |
-| Spouse Overhaul | **0.5.0**, **0.6.0** | Optional hook coexistence. Live checks on 0.6.0 covered saved Barber changes, save reloads and Combat Gear with Lyselia. |
+| Spouse Overhaul | **0.5.0**, **0.6.0**, **0.6.1** | Optional hook coexistence. Live checks on 0.6.0 covered saved Barber changes, save reloads and Combat Gear with Lyselia. With 0.6.1 its Barber catalogue loaded in play. |
 | Dusk and Dawn | **2.0.0** | Optional companions. Summoned White Crow, Maegu, Woosa and Hexe Marie keep their Shape and Wardrobe. |
 
 These are checked versions, not a promise that every past or future release works. Unknown readable versions receive a soft warning and remain usable. Native layouts, function signatures, ownership and transaction checks must still pass. Another store's executable of a checked game version, such as the Epic Games Store build of 2.06.00, is recognised by its code. It shows the unverified game warning, and each feature runs once its own addresses are found. The static default-outfit refits were built against Venus Body for Damiane 2.6 and need a new fit review if its geometry changes.
@@ -53,9 +53,9 @@ Both Human Body and Elf Body are recognized. Their body/hand skinning and physic
 
 ## What was checked
 
-The 1.1.7 release passed 33 offline runtime checks and 58 helper tests. Its code was live-tested on Crimson Desert 2.06.00 with a full mod loadout and Dusk and Dawn companions. Live DMM imports of the 1.1.3 release covered VENUS and Vanilla, the six character packs, Woosa & Maegu’s saved disabled state through its 1.0.1 update and a full 250-record roster. They cover dependency variants, Wardrobe slots and the stock equipment catalogue, wearer names on default outfit pieces, Barber looks, outfit providers, skin routes, character add-ons and game signature lookup. The native fixture covers all nine blends, 44 weighted cases and eleven reference poses. Earlier live tests near Elowen checked both body choices with the armour pack enabled.
+The 1.1.8 release passed 33 offline runtime checks and 58 helper tests. It was checked in game on Crimson Desert 2.06.00 with a full mod loadout, where its Venus refit fitted an outfit to Venus. Live DMM imports of the 1.1.3 release covered VENUS and Vanilla, the six character packs, Woosa & Maegu’s saved disabled state through its 1.0.1 update and a full 250-record roster. They cover dependency variants, Wardrobe slots and the stock equipment catalogue, wearer names on default outfit pieces, Barber looks, outfit providers, skin routes, character add-ons and game signature lookup. The native fixture covers all nine blends, 44 weighted cases and eleven reference poses. Earlier live tests near Elowen checked both body choices with the armour pack enabled.
 
-The optional SDK base-underwear replacement policy is covered by native ownership/visibility fixtures. A separately authored custom outfit still needs its own rendered acceptance. Earlier refresh, Human-body, all-witch and moving-cloth evidence retains its original scope. See the [1.1.7](../VERIFICATION-1.1.7.md), [1.1.6](../VERIFICATION-1.1.6.md), [1.1.5](../VERIFICATION-1.1.5.md) and [1.1.3](../VERIFICATION-1.1.3.md) verification records for the exact builds and test scope, and the [1.0.2 record](../VERIFICATION-1.0.2.md) for the earlier body and packaging checks.
+The optional SDK base-underwear replacement policy is covered by native ownership/visibility fixtures. A separately authored custom outfit still needs its own rendered acceptance. Earlier refresh, Human-body, all-witch and moving-cloth evidence retains its original scope. See the [1.1.8](../VERIFICATION-1.1.8.md), [1.1.7](../VERIFICATION-1.1.7.md), [1.1.6](../VERIFICATION-1.1.6.md), [1.1.5](../VERIFICATION-1.1.5.md) and [1.1.3](../VERIFICATION-1.1.3.md) verification records for the exact builds and test scope, and the [1.0.2 record](../VERIFICATION-1.0.2.md) for the earlier body and packaging checks.
 
 ## Troubleshooting
 
