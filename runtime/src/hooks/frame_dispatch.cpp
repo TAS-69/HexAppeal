@@ -18,6 +18,8 @@ void HexFrameCallB();
 namespace {
 std::atomic<hex::FrameJob> frameJob{nullptr};
 std::atomic<uint32_t> threadId{0};
+std::atomic<uint64_t> lastRun{0};
+std::atomic<bool> jobActive{false};
 thread_local bool runningJob=false;
 hex::appearance::GameEntry frameEntry(void* p) {
     static const unsigned char expected[]={0x48,0x8b,0xc4,0x48,0x89,0x58,0x18,0x48,0x89,0x48,0x08,0x55,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57};
@@ -73,12 +75,17 @@ extern "C" void HexFrameCallback() noexcept {
         const auto owner=OpenThread(SYNCHRONIZE,FALSE,expected);
         const bool exited=owner?WaitForSingleObject(owner,0)==WAIT_OBJECT_0:GetLastError()==ERROR_INVALID_PARAMETER;
         if(owner)CloseHandle(owner);
-        if(!exited||!threadId.compare_exchange_strong(expected,current))return;
-        LOG("Wardrobe dispatch moved to the replacement game thread.");
+        if(!hex::moveFrameJob(exited,jobActive.load(),now,lastRun.load())||!threadId.compare_exchange_strong(expected,current))return;
+        LOG(exited?"Wardrobe dispatch moved to the replacement game thread.":
+            "Wardrobe dispatch moved to the active game thread. The previous one stopped updating.");
     }
+    if(jobActive.exchange(true))return;
     runningJob=true;
+    lastRun=GetTickCount64();
     job();
+    lastRun=GetTickCount64();
     runningJob=false;
+    jobActive=false;
 }
 namespace hex {
 bool initializeFrameDispatch(FrameJob callback,std::string& error) {

@@ -55,6 +55,16 @@ struct LoadedActorList {
     uintptr_t entries=0;
     uint32_t size=0,capacity=0;
 };
+struct WardrobeTarget {
+    uintptr_t actor=0;
+    int target=-1;
+    uint64_t confirmed=0;
+};
+constexpr uint64_t wardrobeTargetLifetime=5000;
+std::array<WardrobeTarget,8> wardrobeTargets{};
+std::mutex targetMutex;
+std::set<uintptr_t> updatedThisTick;  // game thread only
+const char* scanIssue=nullptr;        // game thread only
 bool readPosition(uintptr_t actor,uintptr_t controlType,WardrobePosition& position){
     if(!actor)return false;
     const auto components=pointerGuard(actor+0x68);
@@ -62,11 +72,12 @@ bool readPosition(uintptr_t actor,uintptr_t controlType,WardrobePosition& positi
     return control&&pointerGuard(control)==controlType&&pointerGuard(control+8)==actor&&
         creation::Read(reinterpret_cast<const void*>(control+0x168),position.data(),sizeof position)&&validWardrobePosition(position);
 }
-void updateWardrobeActor(uintptr_t actor,uint64_t observed,int expected=-1){
+bool updateWardrobeActor(uintptr_t actor,uint64_t observed,int expected=-1){
     try{
         ActorIdentity identity;
         if(!readWardrobeIdentity(reinterpret_cast<void*>(actor),identity)||
-           (expected>=0&&expected!=identity.witch))return;
+           (expected>=0&&expected!=identity.witch))return false;
+        updatedThisTick.insert(actor);
         if(identity.witch<firstAddonCharacter){
             if(!identity.recordKey){
                 static uint32_t appearanceIdentified=0;
@@ -84,19 +95,39 @@ void updateWardrobeActor(uintptr_t actor,uint64_t observed,int expected=-1){
             const auto renderer=checkedWardrobeRenderer(actor,identity.witch,game,addon?addon->appearance.c_str():nullptr);
             if(renderer)updateUnderwear(reinterpret_cast<void*>(actor),identity,renderer);
         }
+        return true;
     }catch(...){LOG_ERR("Wardrobe update could not finish for the selected character.");}
+    return false;
+}
+void updateWardrobeTargets(uint64_t now,uintptr_t preview){
+    std::array<WardrobeTarget,8> targets;
+    {const std::lock_guard<std::mutex> guard(targetMutex);targets=wardrobeTargets;}
+    for(const auto& entry:targets){
+        if(!entry.actor||entry.actor==preview)continue;
+        const bool live=updatedThisTick.count(entry.actor)||updateWardrobeActor(entry.actor,now,entry.target);
+        if(!live&&now-entry.confirmed<wardrobeTargetLifetime)continue;
+        const std::lock_guard<std::mutex> guard(targetMutex);
+        for(auto& stored:wardrobeTargets)if(stored.actor==entry.actor&&stored.target==entry.target){
+            if(live)stored.confirmed=now;
+            else if(stored.confirmed==entry.confirmed)stored={};
+        }
+    }
 }
 bool updateWardrobeInRange(uint64_t now,int meters,uintptr_t preview){
     const auto& layout=gameLayout();
     const auto game=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    scanIssue="the game's actor manager was not recognised";
     if(!game)return false;
     const auto manager=pointerGuard(game+layout.actorManagerGlobal);
     if(!manager||pointerGuard(manager)!=game+layout.actorManager)return false;
+    scanIssue="the player or the actor list was not recognised";
     const auto container=pointerGuard(manager+8),player=pointerGuard(manager+0x50);
     if(!container||pointerGuard(container)!=game+layout.actorContainer||
        !player||pointerGuard(player)!=game+layout.playerActor)return false;
     WardrobePosition origin;
+    scanIssue="the player's position could not be read";
     if(!readPosition(player,game+layout.control,origin))return false;
+    scanIssue="the actor list changed or could not be read";
 
     constexpr uint32_t maxActors=4096;
     static std::array<uintptr_t,maxActors> actors;
@@ -107,8 +138,12 @@ bool updateWardrobeInRange(uint64_t now,int meters,uintptr_t preview){
        !creation::Read(rows,&confirmed,sizeof confirmed)||confirmed.entries!=list.entries||confirmed.size!=list.size||
        confirmed.capacity!=list.capacity||pointerGuard(manager+8)!=container||pointerGuard(manager+0x50)!=player)return false;
     const auto end=actors.begin()+list.size;
+    scanIssue="the player is not in the actor list";
     if(std::find(actors.begin(),end,player)==end)return false;
+    scanIssue=nullptr;
     checkingLoadedActors=true;
+    Runtime::get().wardrobeScanAt=now;
+    Runtime::get().wardrobeScanActors=list.size;
     // Classes Wardrobe skips near the player, logged once each, so a live log shows the class
     // of a character that Wardrobe can't see.
     static std::set<uintptr_t> skippedClasses;
@@ -187,6 +222,8 @@ void refreshFrame() noexcept {
         initializeWardrobeInteraction();
         const auto meters=Runtime::get().outfitRangeMeters.load();
         const auto preview=wardrobePreviewActor();
+        updatedThisTick.clear();
+        Runtime::get().wardrobeTickAt=tickNow;
         const bool updatedInRange=meters>0&&outfitRangeAvailable()&&updateWardrobeInRange(tickNow,meters,preview);
         if(preview)updateWardrobeActor(preview,tickNow);
         if(!updatedInRange)checkingLoadedActors=false;
@@ -203,6 +240,18 @@ void refreshFrame() noexcept {
             const auto instances=observedActorRefs();
             for(const auto& row:instances)if(row.first!=preview&&wardrobeActorRecentlySeen(tickNow,row.second.seen))
                 updateWardrobeActor(row.first,row.second.seen,row.second.witch);
+        }
+        updateWardrobeTargets(tickNow,preview);
+        // Loading screens and menus stop the scan for a moment, so only a lasting stop is reported.
+        static uint64_t scanStoppedAt=0;
+        static bool reportedStop=false;
+        if(updatedInRange||!meters||!outfitRangeAvailable()||!Runtime::get().wardrobeScanAt.load()){
+            if(reportedStop&&updatedInRange)LOG("Wardrobe is checking loaded actors again.");
+            scanStoppedAt=0;reportedStop=false;
+        }else if(!scanStoppedAt)scanStoppedAt=tickNow;
+        else if(!reportedStop&&tickNow-scanStoppedAt>=30000){
+            reportedStop=true;
+            LOG("Wardrobe's loaded-actor scan has stopped: %s. Using the game's own actor updates.",scanIssue?scanIssue:"unknown reason");
         }
     }catch(...){LOG_ERR("Wardrobe update could not finish.");}}
     if(!refreshMask.load(std::memory_order_relaxed))return;
@@ -258,6 +307,23 @@ bool initializeWardrobeObservation(std::string& error) {
 bool outfitRangeAvailable(){
     const auto* layout=loadedGameLayout();
     return layout&&layout->actorManagerGlobal;
+}
+void trackWardrobeTarget(uintptr_t actor,int target) noexcept{
+    if(!actor||target<0)return;
+    try{
+        const auto now=GetTickCount64();
+        {
+            const std::lock_guard<std::mutex> guard(targetMutex);
+            auto slot=std::find_if(wardrobeTargets.begin(),wardrobeTargets.end(),[&](const auto& entry){return entry.actor==actor;});
+            if(slot==wardrobeTargets.end())slot=std::min_element(wardrobeTargets.begin(),wardrobeTargets.end(),
+                [](const auto& a,const auto& b){return a.confirmed<b.confirmed;});
+            *slot={actor,target,now};
+        }
+        const auto& runtime=Runtime::get();
+        const auto age=[&](uint64_t at){return at&&now>=at?double(now-at)/1000.0:-1.0;};
+        LOG("[HA] Wardrobe target %d: game-thread updates %.1f s ago, loaded-actor scan %.1f s ago (%u actors).",target,
+            age(runtime.wardrobeTickAt.load()),age(runtime.wardrobeScanAt.load()),runtime.wardrobeScanActors.load());
+    }catch(...){}
 }
 static void observeWardrobeActor(void* actor) noexcept;
 void startWardrobeRuntime(){

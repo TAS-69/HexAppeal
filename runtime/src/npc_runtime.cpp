@@ -291,7 +291,12 @@ bool updateActor(void* upload,void* model,void* actor,const ActorIdentity& ident
     const int target=identity.witch;
     const bool isAddon=target>=firstAddonCharacter;
     const auto addonPose=isAddon?currentAddonPose(target):nullptr;
-    if(isAddon&&(!checkedAddon(identity)||!addonPose))return false;
+    if(isAddon&&!checkedAddon(identity))return false;
+    if(isAddon&&!addonPose){
+        // Shaping is Ready once any supported character's upload validates, including one with no saved shape.
+        if(!s.sawCompatibleUpload&&capturePoseParts(upload,model,parts,error))s.sawCompatibleUpload=true;
+        return false;
+    }
     const auto& profile=isAddon?addonPose->profile:snapshot->profiles[target];
     const auto& shape=isAddon?addonPose->shape:snapshot->shapes[target];
     const auto version=isAddon?addonPose->version:snapshot->version;
@@ -338,7 +343,7 @@ bool updateActor(void* upload,void* model,void* actor,const ActorIdentity& ident
     }
     if(s.physicsRoute) {
         application.unlock();
-        const auto nativeLock=reinterpret_cast<PSRWLOCK>(reinterpret_cast<unsigned char*>(s.module)+0x12A730);
+        const auto nativeLock=reinterpret_cast<PSRWLOCK>(reinterpret_cast<unsigned char*>(s.module)+surgeryLayout().lock);
         ReleaseSRWLockExclusive(nativeLock);
         bool applied=true;
         size_t renderPartCount=0;
@@ -427,6 +432,18 @@ void hookedUpdate(void* upload,void* model,void* actor) {
     const bool handled=!s.failed&&observed&&updateActor(upload,model,actor,identity);
     if(!handled)originalUpdate(upload,model,actor);
 }
+// Instant Surgery builds that receive the 2.06 uploads themselves would also shape a character
+// given a preset in their editor. Hex Appeal keeps the characters it shapes, as it does before 2.06.
+void skipOwnedUpdate(void* upload,void* model,void* actor) {
+    auto& s=state();ActorIdentity identity;
+    if(s.allowWrites&&!s.failed&&readWitchIdentity(s.module,actor,identity,addonTargetForRecord)) {
+        const bool isAddon=identity.witch>=firstAddonCharacter;
+        const auto snapshot=std::atomic_load(&s.active);
+        if(isAddon?addonPoseReady(identity.witch,currentAddonPose(identity.witch))&&checkedAddon(identity):
+           snapshot->enabled[identity.witch]&&dependenciesAllow(identity.witch,snapshot->profiles[identity.witch]))return;
+    }
+    originalUpdate(upload,model,actor);
+}
 using GameUpload=void(*)(void*,void*);
 GameUpload originalGameUpload=nullptr;
 void* readUploadActor(void* model){
@@ -454,13 +471,22 @@ void updateGameUpload(void* upload,void* model){
     if(!actor||!readWardrobeIdentity(actor,identity))return;
     struct SurgeryLock {
         PSRWLOCK lock;
-        explicit SurgeryLock(HMODULE module):lock(reinterpret_cast<PSRWLOCK>(reinterpret_cast<uintptr_t>(module)+0x12a730)){
+        explicit SurgeryLock(HMODULE module):lock(reinterpret_cast<PSRWLOCK>(reinterpret_cast<uintptr_t>(module)+surgeryLayout().lock)){
             AcquireSRWLockExclusive(lock);
         }
         ~SurgeryLock(){ReleaseSRWLockExclusive(lock);}
     } guard(s.module);
     try{updateActor(upload,model,actor,identity);}
     catch(...){if(!s.reportedUploadLayout.exchange(true))LOG_ERR("Could not finish a 2.06 character pose update.");}
+}
+// Instant Surgery Remake looks for the same upload in memory while it starts, so it must look first.
+bool surgeryStartupFinished(HMODULE module,DWORD seenAt){
+    if(!surgeryLayout().discovered||GetTickCount()-seenAt>=30000)return true;
+    const auto* found=gameLayout().expandedRecords?signatureExpanded():nullptr;
+    if(!found||!found->poseUpload||appearance::knownJumpTo(
+        reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))+found->poseUpload,L"InstantSurgery.asi"))return true;
+    const auto menu=GetProcAddress(module,"ModHubMenuV1");
+    return menu&&callMenu(reinterpret_cast<void*>(menu),0,0)==1;
 }
 bool installGamePoseUpload(){
     if(!gameLayout().expandedRecords)return false;
@@ -474,10 +500,14 @@ bool installGamePoseUpload(){
     auto* entry=reinterpret_cast<unsigned char*>(game)+found->poseUpload;
     const unsigned char head[]{0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x6c,0x24,0x10,0x48,0x89,0x74,0x24,0x18};
     const unsigned char tail[]{0x48,0x8b,0x9a,0x90,0x01,0x00,0x00,0x4c,0x8d,0x7a,0x40,0x8b,0x82,0x98,0x01,0x00,0x00};
-    if(!executablePluginFunction(game,entry)||appearance::checkedGameEntry(entry,head,28,tail)!=appearance::GameEntry::Stock)return false;
+    if(!executablePluginFunction(game,entry))return false;
+    const auto observed=appearance::checkedGameEntry(entry,head,28,tail);
+    const bool surgeryFirst=surgeryLayout().discovered&&observed==appearance::GameEntry::Detoured&&
+        appearance::knownJumpTo(entry,L"InstantSurgery.asi");
+    if(observed!=appearance::GameEntry::Stock&&!surgeryFirst)return false;
     if(MH_CreateHook(entry,reinterpret_cast<void*>(&updateGameUpload),reinterpret_cast<void**>(&originalGameUpload))!=MH_OK)return false;
     if(MH_EnableHook(entry)!=MH_OK){MH_RemoveHook(entry);return false;}
-    LOG("Hex Appeal attached directly to the checked 2.06 animation upload. Instant Surgery supplies the shaping engine.");
+    LOG("Hex Appeal attached directly to the checked 2.06 animation upload%s. Instant Surgery supplies the shaping engine.",surgeryFirst?" after Instant Surgery":"");
     return true;
 }
 int observedPhysicsPose(void* context,void* skeleton,const PoseMatrix* source,PoseMatrix* destination,uint32_t count,uint64_t* stamp) {
@@ -600,7 +630,7 @@ DWORD WINAPI worker(void*) {
         std::string issue;
         const auto query=pluginExport(bodyPhysics,"TwoReasonsEditorPoseAppliedV1",issue);
         const auto physics=query?reinterpret_cast<void*>(pluginExport(s.module,"InstantSurgeryDeformPoseV1",issue)):nullptr;
-        const auto resolver=reinterpret_cast<unsigned char*>(s.module)+0x17FB0;
+        const auto resolver=reinterpret_cast<unsigned char*>(s.module)+surgeryLayout().resolveProfile;
         HMODULE retained=nullptr;
         if(physics&&GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(query),&retained)){
             const bool poseCreated=MH_CreateHook(physics,reinterpret_cast<void*>(&observedPhysicsPose),reinterpret_cast<void**>(&originalPhysicsPose))==MH_OK;
@@ -622,10 +652,16 @@ DWORD WINAPI worker(void*) {
         }
     };
     const auto startupAt=GetTickCount();
+    DWORD surgerySeenAt=0;
     for(;;) {
         rescan();
         const auto module=GetModuleHandleW(L"InstantSurgery.asi");
+        if(module&&!surgerySeenAt)surgerySeenAt=GetTickCount();
         if(module&&probeSurgeryObserver(module,error)) {
+            if(!surgeryStartupFinished(module,surgerySeenAt)){
+                setStatus("Waiting for Instant Surgery to finish starting.");
+                Sleep(500);continue;
+            }
             if(!engineBound){
                 error.clear();
                 engineBound=s.engine.bind(module,error);
@@ -636,7 +672,7 @@ DWORD WINAPI worker(void*) {
             HMODULE retained=nullptr;
             if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(module),&retained)){stopShaping("The loaded Instant Surgery module could not be retained. Restart the game before retrying.");return 0;}
             s.module=retained;
-            const auto target=reinterpret_cast<unsigned char*>(module)+0x18D70;
+            const auto target=reinterpret_cast<unsigned char*>(module)+surgeryLayout().update;
             s.allowWrites=allowNpcWrites&&engineBound;
             gamePoseUpload=engineBound&&installGamePoseUpload();
             const bool prepared=!gamePoseUpload&&MH_CreateHook(target,reinterpret_cast<void*>(&hookedUpdate),reinterpret_cast<void**>(&originalUpdate))==MH_OK;
@@ -650,6 +686,17 @@ DWORD WINAPI worker(void*) {
                 setStatus(error);
                 Sleep(1000);
                 continue;
+            }
+            if(surgeryLayout().discovered) {
+                const auto& found=surgeryLayout();
+                LOG("Instant Surgery's functions were found by signature: update %x, deform %x, resolve %x, lock %x.",found.update,found.deform,found.resolve,found.lock);
+                if(gamePoseUpload) {
+                    const bool created=MH_CreateHook(target,reinterpret_cast<void*>(&skipOwnedUpdate),reinterpret_cast<void**>(&originalUpdate))==MH_OK;
+                    if(!created||MH_EnableHook(target)!=MH_OK) {
+                        if(created)MH_RemoveHook(target);
+                        LOG_ERR("Instant Surgery's own character updates could not be coordinated. Clear its preset on characters shaped in Hex Appeal.");
+                    }
+                }
             }
             tryOptionalPhysics();
             if(!engineBound)LOG("Native actor observation is ready without the shaping interface: %s",error.c_str());
@@ -710,7 +757,7 @@ int fixtureQueryApplied(void*){return fixturePhysicsApplied?1:0;}
 bool runPhysicsTransactionTests(HMODULE surgery,void* upload,void* model,void* actor,void* skeleton,std::string& error) {
     auto& s=state();s.module=surgery;s.hooked=true;s.physicsRoute=true;s.physicsApplied=&fixtureQueryApplied;
     const auto base=reinterpret_cast<unsigned char*>(surgery);
-    const auto resolver=base+0x17FB0,contextResolver=base+0x13140;
+    const auto resolver=base+surgeryLayout().resolveProfile,contextResolver=base+surgeryLayout().contextActor;
     auto check=[&](bool passed,const char* what){if(!passed)error=what;return passed;};
     const auto init=MH_Initialize();if(init!=MH_OK&&init!=MH_ERROR_ALREADY_INITIALIZED)return false;
     void* originalContext=nullptr;ResolveProfileFn nativeResolver=nullptr;
@@ -719,7 +766,7 @@ bool runPhysicsTransactionTests(HMODULE surgery,void* upload,void* model,void* a
     if(MH_EnableHook(contextResolver)!=MH_OK||MH_EnableHook(resolver)!=MH_OK)return false;
     originalPhysicsPose=reinterpret_cast<PhysicsPoseFn>(GetProcAddress(surgery,"InstantSurgeryDeformPoseV1"));
     std::vector<PosePart> parts;if(!capturePoseParts(upload,model,parts,error))return false;
-    const auto input=parts[0].animation;auto output=input;const auto nativeLock=reinterpret_cast<PSRWLOCK>(base+0x12A730);
+    const auto input=parts[0].animation;auto output=input;const auto nativeLock=reinterpret_cast<PSRWLOCK>(base+surgeryLayout().lock);
     auto update=[&](){ActorIdentity identity;if(!readWitchIdentity(surgery,actor,identity))return false;AcquireSRWLockExclusive(nativeLock);const auto result=updateActor(upload,model,actor,identity);ReleaseSRWLockExclusive(nativeLock);return result;};
     uint64_t stamp=0;s.allowWrites=false;
     if(!check(observedPhysicsPose(actor,skeleton,input.data(),output.data(),uint32_t(input.size()),&stamp)==0&&output==input,"observation leaves native no-profile export unchanged"))return false;

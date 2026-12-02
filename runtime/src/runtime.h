@@ -52,6 +52,8 @@ struct Runtime {
     std::atomic<uint32_t> outfitHiddenMask{0};
     std::atomic<uint64_t> outfitHiddenVersion{1};
     std::atomic<int> outfitRangeMeters{defaultOutfitRange};
+    std::atomic<uint64_t> wardrobeTickAt{0},wardrobeScanAt{0};
+    std::atomic<uint32_t> wardrobeScanActors{0};
     std::atomic<bool> weightAvailable{false};
     std::atomic<bool> shapingAvailable{false},hexAvailable{false};
     std::atomic<uint32_t> unavailableBodyWitches{0};

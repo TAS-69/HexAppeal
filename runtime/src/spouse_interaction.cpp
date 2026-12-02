@@ -667,6 +667,7 @@ bool installPreviewInteraction(HMODULE game){
     const unsigned char expandedRefreshTail[]{0x45,0x0f,0xb6,0xf0,0x48,0x8b,0xf2,0x48,0x8b,0xf9,0x48,0x8b,0x05};
     const unsigned char expandedDisplayHead[]{0x48,0x8b,0xc4,0x48,0x89,0x58,0x08,0x44,0x89,0x40,0x18,0x55,0x56,0x57,0x41};
     const unsigned char expandedDisplayTail[]{0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0x68,0xa8,0x48,0x81,0xec,0x20,0x01};
+    const unsigned char expandedDisplayTail20601[]{0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0x68,0xb8,0x48,0x81,0xec,0x10,0x01};
     const unsigned char expandedFindPropertyHead[]{0x40,0x55,0x53,0x57,0x41,0x54,0x41,0x56,0x48,0x8b,0xec,0x48,0x83,0xec,0x50};
     const unsigned char expandedResolvePropertyHead[]{0x8b,0x41,0x10,0x48,0x8b,0xd1,0x85,0xc0,0x74,0x55,0x0f,0xb6,0x49,0x0c,0x80};
     const auto matchesHead=[&](uintptr_t offset,const unsigned char (&head)[15]){
@@ -709,7 +710,8 @@ bool installPreviewInteraction(HMODULE game){
     const auto hooks=expanded?std::array<PreviewHook,4>{{
         {found->menuChoose,checkedHead(game,at(found->menuChoose),expandedChooseHead,expandedChooseTail),reinterpret_cast<void*>(chooseInteractionMenu),reinterpret_cast<void**>(&originalMenuChoose)},
         {found->menuCommit,checkedHead(game,at(found->menuCommit),commitHead,expandedCommitTail),reinterpret_cast<void*>(commitInteractionMenu),reinterpret_cast<void**>(&originalMenuCommit)},
-        {found->menuDisplay,checkedHead(game,at(found->menuDisplay),expandedDisplayHead,expandedDisplayTail),reinterpret_cast<void*>(buildInteractionMenuRows),reinterpret_cast<void**>(&originalBuildMenuRows)},
+        {found->menuDisplay,checkedHead(game,at(found->menuDisplay),expandedDisplayHead,expandedDisplayTail)||
+            checkedHead(game,at(found->menuDisplay),expandedDisplayHead,expandedDisplayTail20601),reinterpret_cast<void*>(buildInteractionMenuRows),reinterpret_cast<void**>(&originalBuildMenuRows)},
         {found->menuRefresh,checkedHead(game,at(found->menuRefresh),expandedRefreshHead,expandedRefreshTail),reinterpret_cast<void*>(refreshInteractionMenuRows206),reinterpret_cast<void**>(&originalRefreshMenuRows206)}}}:
         std::array<PreviewHook,4>{{
         {0x12a7770,checkedHead(game,at(0x12a7770),chooseHead,chooseTail),reinterpret_cast<void*>(chooseInteractionMenu),reinterpret_cast<void**>(&originalMenuChoose)},

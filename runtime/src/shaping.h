@@ -24,6 +24,13 @@ struct ShapeBone {uint32_t nameHash;int32_t parent;};
 using PoseMatrix=std::array<float,16>;
 bool applyStature(const Profile& profile,const std::vector<PoseMatrix>& input,std::vector<PoseMatrix>& output,std::string& error);
 uint64_t statureStamp(uint64_t nativeStamp,const Profile& profile);
+// Where one Instant Surgery build keeps the functions and tables Hex Appeal uses.
+struct SurgeryLayout {
+    uint32_t identity,update,deform,resolve,contextActor,convert,resolveProfile,names,macros,minimumScale,lock;
+    bool discovered;  // found by signature; Instant Surgery 0.9.6 uses its own checked table
+};
+// The table for the probed module; 0.9.6's until a probe recognises another build.
+const SurgeryLayout& surgeryLayout();
 bool probeSurgeryObserver(HMODULE module,std::string& error);
 bool probeSurgeryShaping(HMODULE module,std::string& error);
 struct ResolvedShape {
@@ -40,6 +47,7 @@ class NativeShapeEngine {
     bool hasHex=false;
     bool initialiseMetadata();
     bool initialiseMetadataGuard();
+    bool neutralShapeHolds() const;
 public:
     bool bind(HMODULE module,std::string& error);
     bool readHex(const std::filesystem::path& path,std::string& error,std::string* warning=nullptr);

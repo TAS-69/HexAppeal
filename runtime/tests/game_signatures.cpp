@@ -72,6 +72,16 @@ int wmain(int argc,wchar_t** argv){
         if(!result.missing.empty())std::fprintf(stderr,"missing: %s\n",result.missing.c_str());
         check(result.missing.empty(),"every 2.06 address resolves by signature");
     }
+    if(hex::steam20601(result.layout.timeStamp,result.layout.imageSize,result.layout.checkSum)){
+        // Steam 2.06.01: menuDisplay is found by its alternate pattern, and the row call still targets it.
+        const auto& e=result.expanded;
+        check(!result.checkedBuild&&result.layout.expandedRecords,"Steam 2.06.01 is recognised as another 2.06 build");
+        check(e.menuDisplay==0x131dd80&&e.commitDisplay==0x1326d11&&e.menuChoose==0x1325da0&&e.menuCommit==0x13261f0&&
+              e.menuRefresh==0x131da90&&e.menuClose==0x131bac0&&e.poseUpload==0x324fcb0&&e.closeEvent==0x734fd50,
+              "Steam 2.06.01 resolves its native Interact addresses");
+        check(result.layout.actorManagerGlobal==0x73f17b0&&result.layout.applyAppearance==0x30d9420&&result.interaction.build==0x2430510,
+              "Steam 2.06.01 resolves its outfit addresses");
+    }
     bool restamped=false;
     if(result.checkedBuild){
         check(result.layout.expandedRecords,"the checked Steam 2.06 build uses the 2.06 record layout");

@@ -127,6 +127,13 @@ std::string Runtime::diagnosticReport(const std::string& graphics){
     out<<"Outfit update range / ";
     if(range&&layout&&layout->actorManagerGlobal)out<<range<<" m (loaded actors)\n";
     else out<<"Game default\n";
+    const auto reportedAt=GetTickCount64();
+    const auto age=[&](uint64_t at){
+        if(!at)return std::string("not yet");
+        char text[48];std::snprintf(text,sizeof text,"%.1f s ago",double(reportedAt-std::min(at,reportedAt))/1000.0);return std::string(text);
+    };
+    out<<"Wardrobe updates / last "<<age(wardrobeTickAt.load())<<"; loaded-actor scan "<<age(wardrobeScanAt.load())
+       <<" ("<<wardrobeScanActors.load()<<" actors)\n";
     out<<"\nDependencies and paths\n";
     const std::pair<const char*,const DependencyFile*> files[]={
         {"Crimson Desert",&deps.game},{"Definitive Mod Manager",&deps.manager},{"DMM active file list",&deps.manifest},

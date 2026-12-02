@@ -22,9 +22,21 @@
           "variant": "Human Body",
           "sha256": "f8c7f181d42b50e441251553630b708f9780ef54c319464db4ed4a17af6189f1",
           "refit_reference_sha256": "8f101b8cc7d5c3af0b1ba2d38a6c2bfbbadecd733bd39f9491f1bf6a654466eb"
+        },
+        {
+          "variant": "Elf Body",
+          "version": "2.7",
+          "sha256": "df7cf6647db50223eab1e973975f4d5ac80f5255bf33c4f03d175090f9eb903a",
+          "refit_reference_sha256": "8f101b8cc7d5c3af0b1ba2d38a6c2bfbbadecd733bd39f9491f1bf6a654466eb"
+        },
+        {
+          "variant": "Human Body",
+          "version": "2.7",
+          "sha256": "67c380bd02c210d60f74abf2459b10c455ff3736c62161e54ad3268c8783fd9a",
+          "refit_reference_sha256": "8f101b8cc7d5c3af0b1ba2d38a6c2bfbbadecd733bd39f9491f1bf6a654466eb"
         }
       ],
-      "variant_policy": "Enable one variant. Checked 2.6 body/hand vertex records, skin weights and physics match; only head data and the separate Elf cloak-rule patch differ. Unknown readable versions remain usable with a runtime warning.",
+      "variant_policy": "Enable one variant. Checked 2.6 body/hand vertex records, skin weights and physics match; only head data and the separate Elf cloak-rule patch differ. 2.7 differs from 2.6 only in normals and tangents: positions, skin weights, UVs, faces, all four detail levels and physics match. Unknown readable versions remain usable with a runtime warning.",
       "required_for": "Venus body option only; Vanilla uses original witch bodies."
     },
     {
@@ -55,6 +67,13 @@
       "version": "0.9.6",
       "url": "https://www.nexusmods.com/crimsondesert/mods/3660",
       "sha256": "92d7cab4e244004ea433d1079c42288a985627fce9cb585844030282e591f009",
+      "alternative": {
+        "name": "Instant Surgery - Ultimate Body Editor Remake",
+        "creator": "Kendoins",
+        "version": "1.0.1",
+        "url": "https://www.nexusmods.com/crimsondesert/mods/4678",
+        "sha256": "4be9e97f9c8c01e7927893f82d0d69c1072c0b79ab77d27de2f898a0601277ae"
+      },
       "paths": [
         "bin64/InstantSurgery.asi"
       ]
@@ -62,7 +81,7 @@
   ],
   "native_dmm_dependency_enforcement": "unverified",
   "runtime_preset_api": "Hex Appeal private exact-version native integration; own backend ABI3. No supported upstream NPC outfit/colour SDK supplied.",
-  "instant_surgery_editor_menu_command": "Isolated ABI check PASS for inspected 0.9.6; active-player editor command only.",
+  "instant_surgery_editor_menu_command": "Isolated ABI check PASS for inspected 0.9.6 and Remake 1.0.1; active-player editor command only.",
   "optional": [
     {
       "id": "body_physics",

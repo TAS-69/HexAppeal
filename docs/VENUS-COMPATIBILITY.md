@@ -12,6 +12,10 @@ The adapter recognizes both original hashes and names the detected variant. Manu
 
 The game prefab reads `phw_00_nude_00_0001_damian.pac`. Earlier guards also required a `cd_phw_...` alias, which Venus Body for Damiane itself does not install. The current runtime requires the actual primary route and checks the alias only when present. A clean Human or Elf installation does not need an unrelated mod to supply that filename.
 
+## Version 2.7
+
+Both 2.7 downloads were compared with the matching 2.6 ones across all twelve stored mesh levels. Vertex and face counts, face indices, positions, skin weights and UVs are identical, and so are the physics files. Only the stored normal and tangent bytes differ. Refit control data, the default-garment outputs and existing local refits therefore stay as they were. Elf Body 2.7 ran in game with Hex Appeal 1.1.9's test build; Human Body 2.7 was compared offline only.
+
 ## Checks
 
 - Original Human/Elf resources compared without modifying either download.

@@ -5,6 +5,7 @@
 #include <intrin.h>
 #include <Windows.h>
 #include <MinHook.h>
+#include "hooks/frame_dispatch.h"
 extern "C" {
 void* HexFrameOriginal=nullptr;
 void* HexFrameCallOriginalA=nullptr;
@@ -92,5 +93,10 @@ int main() {
     }
     if(calls!=20000||!std::isfinite(sideEffect))return 3;
     if(!checkedCallSites())return 4;
+    using hex::moveFrameJob;
+    constexpr auto idle=hex::frameIdleHandover;
+    static_assert(moveFrameJob(true,false,100,100)&&moveFrameJob(true,true,100,100));
+    static_assert(!moveFrameJob(false,false,100+idle-1,100)&&moveFrameJob(false,false,100+idle,100));
+    static_assert(!moveFrameJob(false,true,100+idle*10,100)&&!moveFrameJob(false,false,99,100));
     puts("PASS: frame dispatch and outfit application preserve native arguments. HUD suppression affects only the selected call.");
 }

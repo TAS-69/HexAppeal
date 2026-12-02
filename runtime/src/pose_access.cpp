@@ -25,12 +25,12 @@ const IdentityRow identities[]={
 };
 bool nativeIdentityGuard(HMODULE surgery,void* actor,NativeIdentity* out) {
     __try {
-        reinterpret_cast<NativeIdentity*(*)(NativeIdentity*,void*)>(reinterpret_cast<unsigned char*>(surgery)+0x11E90)(out,actor);
+        reinterpret_cast<NativeIdentity*(*)(NativeIdentity*,void*)>(reinterpret_cast<unsigned char*>(surgery)+surgeryLayout().identity)(out,actor);
         return true;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 void* contextActorGuard(HMODULE surgery,void* context) {
-    __try {return reinterpret_cast<void*(*)(void*)>(reinterpret_cast<unsigned char*>(surgery)+0x13140)(context);}
+    __try {return reinterpret_cast<void*(*)(void*)>(reinterpret_cast<unsigned char*>(surgery)+surgeryLayout().contextActor)(context);}
     __except(EXCEPTION_EXECUTE_HANDLER){return nullptr;}
 }
 uintptr_t ptr(uintptr_t p,size_t off){return p?*reinterpret_cast<const uintptr_t*>(p+off):0;}

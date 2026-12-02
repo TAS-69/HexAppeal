@@ -35,9 +35,11 @@ uint64_t statureStamp(uint64_t value,const Profile& profile) {
     return value?value:1;
 }
 namespace {
+// Instant Surgery 0.9.6.
+SurgeryLayout activeLayout{0x11E90,0x18D70,0xE960,0x12A80,0x13140,0x17D30,0x17FB0,0xC4900,0x129B70,0x129A80,0x12A730,false};
 struct Lock {
     PSRWLOCK value;
-    explicit Lock(unsigned char* base):value(reinterpret_cast<PSRWLOCK>(base+0x12A730)){AcquireSRWLockExclusive(value);}
+    explicit Lock(unsigned char* base):value(reinterpret_cast<PSRWLOCK>(base+activeLayout.lock)){AcquireSRWLockExclusive(value);}
     ~Lock(){ReleaseSRWLockExclusive(value);}
 };
 struct NativeVector {const unsigned char* first;const unsigned char* end;const unsigned char* capacity;};
@@ -74,10 +76,71 @@ bool hasSurgeryEntries(HMODULE module,const SurgeryEntry<Length> (&entries)[N],s
     }
     return true;
 }
+// Other builds of the same code, such as Instant Surgery Remake, keep these functions elsewhere.
+// Each pattern must match once. A non-zero 'end' reads the RIP-relative operand instead.
+struct SurgeryPattern {uint32_t SurgeryLayout::*field;const char* text;size_t operand,end;};
+constexpr SurgeryPattern surgeryPatterns[]={
+    {&SurgeryLayout::identity,"48 89 4C 24 08 53 48 81 EC 90 00 00 00 48 8B D9 48 8D 4C 24 20 E8 ?? ?? ?? ?? 0F 10 00 0F 11 03",0,0},
+    {&SurgeryLayout::update,"48 89 5C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 90 FB FF FF 48 81 EC 70 05 00 00",0,0},
+    {&SurgeryLayout::deform,"40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? 61 FF FF B8 ?? 9F 00 00 E8 ?? ?? ?? ?? 48 2B E0",0,0},
+    {&SurgeryLayout::resolve,"48 89 5C 24 18 55 56 41 57 48 83 EC 70 80 B9 40 03 00 00 00 4C 8D 3D ?? ?? ?? ?? 41 8B E8 48 63 DA",0,0},
+    {&SurgeryLayout::contextActor,"48 83 EC 28 E8 ?? ?? ?? ?? EB 02 33 C0 48 83 C4 28 C3",0,0},
+    {&SurgeryLayout::convert,"48 83 EC 58 0F 29 7C 24 40 0F 28 F9 44 0F 29 44 24 30 44 0F 29 4C 24 20 E8 ?? ?? ?? ?? F3 0F 59 05",0,0},
+    {&SurgeryLayout::resolveProfile,"48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 81 EC D0 03 00 00",0,0},
+    {&SurgeryLayout::names,"4C 8D 25 ?? ?? ?? ?? F3 44 0F 10 25 ?? ?? ?? ?? 33 F6 F3 44 0F 10 35 ?? ?? ?? ?? F3 44 0F 10 0D",3,7},
+    {&SurgeryLayout::macros,"4C 8B 05 ?? ?? ?? ?? 45 0F 57 C9 F3 44 0F 10 15 ?? ?? ?? ?? 49 2B C8 48 F7 E9",3,7},
+    {&SurgeryLayout::minimumScale,"F3 0F 11 05 ?? ?? ?? ?? 48 83 C4 28 C3",4,8},
+    {&SurgeryLayout::lock,"48 8D 0D ?? ?? ?? ?? FF 15 ?? ?? ?? ?? 4C 8B C3 48 8B D7 48 8B CE E8 ?? ?? ?? ?? 48 8D 0D",3,7}};
+int findPattern(const unsigned char* first,size_t size,const int* pattern,size_t length,size_t* found) {
+    __try {
+        int count=0;
+        for(size_t i=0;i+length<=size;++i) {
+            size_t j=0;
+            while(j<length&&(pattern[j]<0||first[i+j]==pattern[j]))++j;
+            if(j==length){*found=i;if(++count>1)break;}
+        }
+        return count;
+    } __except(EXCEPTION_EXECUTE_HANDLER){return -1;}
+}
+bool discoverSurgeryLayout(HMODULE module,SurgeryLayout& output) {
+    MODULEINFO info{};
+    if(!module||!GetModuleInformation(GetCurrentProcess(),module,&info,sizeof info)||info.SizeOfImage<0x1000)return false;
+    const auto* image=reinterpret_cast<const unsigned char*>(module);
+    const auto* dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
+    if(dos->e_lfanew<=0||dos->e_lfanew>0xc00)return false;
+    const auto* nt=reinterpret_cast<const IMAGE_NT_HEADERS64*>(image+dos->e_lfanew);
+    const auto* sections=IMAGE_FIRST_SECTION(nt);
+    const auto section=[&](size_t rva)->const IMAGE_SECTION_HEADER* {
+        for(unsigned i=0;i<nt->FileHeader.NumberOfSections&&i<32;++i)
+            if(rva>=sections[i].VirtualAddress&&rva-sections[i].VirtualAddress<sections[i].Misc.VirtualSize)return &sections[i];
+        return nullptr;
+    };
+    const auto* code=section(nt->OptionalHeader.BaseOfCode);
+    if(!code||!(code->Characteristics&IMAGE_SCN_MEM_EXECUTE)||size_t(code->VirtualAddress)+code->Misc.VirtualSize>info.SizeOfImage)return false;
+    SurgeryLayout next{};next.discovered=true;
+    for(const auto& entry:surgeryPatterns) {
+        std::vector<int> pattern;std::istringstream in(entry.text);std::string token;
+        while(in>>token)pattern.push_back(token=="??"?-1:std::stoi(token,nullptr,16));
+        size_t at=0;
+        if(findPattern(image+code->VirtualAddress,code->Misc.VirtualSize,pattern.data(),pattern.size(),&at)!=1)return false;
+        at+=code->VirtualAddress;
+        if(entry.end) {
+            int32_t displacement=0;std::memcpy(&displacement,image+at+entry.operand,sizeof displacement);
+            const auto target=int64_t(at+entry.end)+displacement;
+            const auto* data=target>0&&target+8<=int64_t(info.SizeOfImage)?section(size_t(target)):nullptr;
+            const bool writable=data&&(data->Characteristics&IMAGE_SCN_MEM_WRITE);
+            if(!data||(data->Characteristics&IMAGE_SCN_MEM_EXECUTE)||(entry.field!=&SurgeryLayout::names&&!writable))return false;
+            at=size_t(target);
+        }
+        else if(!executablePluginFunction(module,image+at))return false;
+        next.*entry.field=uint32_t(at);
+    }
+    output=next;return true;
+}
 SurgeryProfile identity(){SurgeryProfile p{};p.scale.fill(1.f);p.symmetry=1;return p;}
 bool resolveGuard(unsigned char* base,const SurgeryProfile* p,float* out) {
     __try {
-        const auto fn=reinterpret_cast<float(*)(const SurgeryProfile*,int,int)>(base+0x12A80);
+        const auto fn=reinterpret_cast<float(*)(const SurgeryProfile*,int,int)>(base+activeLayout.resolve);
         for(int i=0;i<64;++i)out[i]=fn(p,i,0);
         return true;
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
@@ -85,28 +148,30 @@ bool resolveGuard(unsigned char* base,const SurgeryProfile* p,float* out) {
 bool deformGuard(unsigned char* base,const ShapeBone* bones,const PoseMatrix* src,PoseMatrix* dst,
                  int count,const SurgeryProfile* p,void* scratch,bool* changed) {
     __try {
-        *changed=reinterpret_cast<bool(*)(const ShapeBone*,const PoseMatrix*,PoseMatrix*,int,const SurgeryProfile*,void*)>(base+0xE960)(bones,src,dst,count,p,scratch);
+        *changed=reinterpret_cast<bool(*)(const ShapeBone*,const PoseMatrix*,PoseMatrix*,int,const SurgeryProfile*,void*)>(base+activeLayout.deform)(bones,src,dst,count,p,scratch);
         return true;
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 }
+const SurgeryLayout& surgeryLayout(){return activeLayout;}
 bool probeSurgeryObserver(HMODULE module,std::string& error){
     if(hasSurgeryEntries(module,observerEntries,0x18d80))return true;
+    if(discoverSurgeryLayout(module,activeLayout))return true;
     error="Instant Surgery's actor observer or identity function differs from the checked interface.";
     return false;
 }
 bool probeSurgeryShaping(HMODULE module,std::string& error){
-    if(hasSurgeryEntries(module,shapingEntries,0x12A738))return true;
+    if(activeLayout.discovered||hasSurgeryEntries(module,shapingEntries,0x12A738))return true;
     error="Instant Surgery's shaping functions differ from the checked interface.";
     return false;
 }
 bool NativeShapeEngine::initialiseMetadata() {
     for(size_t i=0;i<names.size();++i) {
-        const auto name=*reinterpret_cast<const char*const*>(base+0xC4900+i*72);
+        const auto name=*reinterpret_cast<const char*const*>(base+activeLayout.names+i*72);
         if(!name||strnlen(name,96)>80)return false;
         names[i]=name;
     }
-    const auto macros=reinterpret_cast<const NativeVector*>(base+0x129B70);
+    const auto macros=reinterpret_cast<const NativeVector*>(base+activeLayout.macros);
     const auto bytes=macros->end-macros->first;
     if(bytes<7*88||bytes>16*88||bytes%88)return false;
     macroCount=size_t(bytes/88);
@@ -121,9 +186,26 @@ bool NativeShapeEngine::bind(HMODULE module,std::string& error) {
     if(!initialiseMetadataGuard()||!std::isfinite(minimumScale())||minimumScale()<.1f||minimumScale()>=1.f) {
         base=nullptr;error="Instant Surgery shaping metadata is not initialized or has changed.";return false;
     }
+    if(activeLayout.discovered&&!neutralShapeHolds()) {
+        base=nullptr;error="Instant Surgery's shaping functions returned unexpected values.";return false;
+    }
     return true;
 }
-float NativeShapeEngine::minimumScale() const{__try{return base?*reinterpret_cast<const float*>(base+0x129A80):0.f;}__except(EXCEPTION_EXECUTE_HANDLER){return 0.f;}}
+static bool neutralConversion(unsigned char* base) {
+    __try {
+        const auto convert=reinterpret_cast<float(*)(int,float)>(base+activeLayout.convert);
+        for(int i=0;i<64;++i)if(std::fabs(convert(i,0.f)-1.f)>.0001f)return false;
+        return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+// A build found by signature must resolve a neutral shape to zero and convert zero to full scale.
+bool NativeShapeEngine::neutralShapeHolds() const {
+    const auto neutral=identity();std::array<float,64> percent{};
+    Lock lock(base);
+    return resolveGuard(base,&neutral,percent.data())&&neutralConversion(base)&&
+        std::all_of(percent.begin(),percent.end(),[](float n){return std::fabs(n)<=.0001f;});
+}
+float NativeShapeEngine::minimumScale() const{__try{return base?*reinterpret_cast<const float*>(base+activeLayout.minimumScale):0.f;}__except(EXCEPTION_EXECUTE_HANDLER){return 0.f;}}
 bool NativeShapeEngine::readHex(const std::filesystem::path& path,std::string& error,std::string* warning) {
     if(!base){error="The native shaping engine is unavailable.";return false;}
     hasHex=false;std::error_code ec;const auto size=std::filesystem::file_size(path,ec);
@@ -192,7 +274,7 @@ bool NativeShapeEngine::compose(const Profile& choice,ResolvedShape& output,std:
     std::array<float,64> hex{};
     if(hasHex&&!resolve(originalHex,hex,error))return false;
     ResolvedShape next;next.native=identity();
-    const auto convert=reinterpret_cast<float(*)(int,float)>(base+0x17D30);
+    const auto convert=reinterpret_cast<float(*)(int,float)>(base+activeLayout.convert);
     Lock lock(base);
     const auto weight=choice.weight;
     const std::array<std::pair<size_t,float>,17> fullness={{{1,8},{2,10},{22,18},{23,6},{24,8},{25,8},{26,10},{27,5},{28,10},{29,4},{30,4},{31,8},{35,2},{40,4},{41,4},{59,4},{60,4}}};

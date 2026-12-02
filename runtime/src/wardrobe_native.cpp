@@ -1,4 +1,5 @@
 #include "wardrobe_native.h"
+#include "wardrobe.h"
 #include "appearance_hooks.h"
 #include "game_layout.h"
 #include "wardrobe_snapshot.h"
@@ -114,6 +115,7 @@ struct AddonSession {
     uint64_t storeRevision=0;
     bool checked=false,underwearPresent=false,followKnown=false,previewed=false;
     uintptr_t actor=0;
+    uintptr_t focusActor=0;  // the loaded copy the player last opened [HA] Wardrobe on
     uint64_t generation=1,seen=0,identified=0;
     OutfitSlots worn,follow;
     SavedWardrobeEdit edit;
@@ -951,7 +953,17 @@ void tickNativeWardrobePipeline(){
     refreshApplyAppearance(false);
 }
 void observeNativeWardrobeInteraction(uintptr_t actor,int witch) noexcept {
-    if(witch<0||witch>=int(wornOutfits.size())||ticking)return;
+    if(witch<0||ticking)return;
+    trackWardrobeTarget(actor,witch);
+    if(witch>=firstAddonCharacter){
+        try{
+            std::unique_lock<std::mutex> lock(mutex,std::try_to_lock);
+            const auto* addon=characterAddon(witch);
+            if(lock&&addon&&characterAddonEnabled(witch))addonSession(witch,*addon).focusActor=actor;
+        }catch(...){LOG_ERR("Wardrobe could not track the targeted character.");}
+        return;
+    }
+    if(witch>=int(wornOutfits.size()))return;
     try{
         std::unique_lock<std::mutex> lock(mutex,std::try_to_lock);
         if(!lock||!writesAllowed)return;
@@ -1527,7 +1539,7 @@ void tickAddonWardrobe(uintptr_t actor,int target,uint64_t observedAt){
     auto& session=addonSession(target,*addon);
     if(!session.data->loaded)return;
     const auto now=GetTickCount64();
-    if(session.actor!=actor&&wardrobeActorRecentlySeen(now,session.seen))return;
+    if(session.actor!=actor&&session.focusActor!=actor&&wardrobeActorRecentlySeen(now,session.seen))return;
     session.identified=observedAt;
     WardrobeSnapshot snapshot;
     const char* issue=nullptr;

@@ -1,5 +1,13 @@
 # Changes
 
+## 1.1.9
+
+- Supports and verifies Crimson Desert **2.06.01** on Steam. 1.1.8 couldn't find one changed Interact menu function on it, so the native **[HA] Wardrobe** preview stayed off and the game showed as not verified. The Interact camera, depth of field and character hold work again, with **[01] VENUS** and **[02] Vanilla**.
+- **Venus Body for Damiane 2.7** (Human and Elf) is now a verified version. Compared with 2.6 only its normals and tangents changed, so the default outfits and your own refits keep their fit.
+- Works with **Instant Surgery - Ultimate Body Editor Remake 1.0.1** by Kendoins, as an alternative to Instant Surgery 0.9.6. Use one or the other: both install `InstantSurgery.asi`. Hex Appeal finds the Remake's functions by code signature and keeps its 0.9.6 checks unchanged. Checked in game with **[01] VENUS**. Other builds of the same code run with the usual "not verified" warning if every signature matches.
+- **F9 → Log** now shows when outfits were last updated and when loaded characters were last scanned.
+- Added for reports that couldn't be reproduced, and **not checked in game**: Shape readiness also counts add-on characters whose shape was never set, the character you open **[HA] Wardrobe** on keeps getting outfit updates when the scan misses her, and outfit updates move to the game's active thread if their current one stops. If an add-on character still says "The live appearance has not been observed", please send a report.
+
 ## 1.1.8
 
 - New and **experimental: Venus refit** on the Wardrobe tab. Hex Appeal checks the outfit the selected character is wearing and says whether it already fits Venus Body for Damiane. **Refit outfit for VENUS** moves pieces made for another body (the vanilla body or an installed body mod such as DamiElf) onto Venus and pushes out clipping the piece wasn't designed with. Pieces already made for Venus are left alone. Each item is listed under **Outfit details** with its mod, the body it was made for and what changed.

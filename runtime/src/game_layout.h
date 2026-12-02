@@ -84,7 +84,12 @@ inline const GameLayout& gameLayout(){
 
 inline bool checkedGameDigest(std::string_view digest){
     for(const auto& layout:layouts)if(digest==layout.digest)return true;
-    return digest=="ea2d84d947521332b002359818960ffd97765f37b447503d8a1efad4040269c8";
+    return digest=="ea2d84d947521332b002359818960ffd97765f37b447503d8a1efad4040269c8"||  // Steam 2.06.00
+        digest=="08d72c2b1a7c938c50ff17b328b7f6719ccf84cefd58c67ae8d0e68676a4f954";          // Steam 2.06.01
+}
+// Steam 2.06.01 is found by code signature and was checked in game.
+inline constexpr bool steam20601(uint32_t stamp,uint32_t imageSize,uint32_t checksum){
+    return stamp==0x6b0d18e9&&imageSize==0x142f3000&&checksum==0x13def4e8;
 }
 
 // These accessors are used inside callers' guarded reads. Both formats store

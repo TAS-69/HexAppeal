@@ -53,6 +53,11 @@ constexpr Signature expandedRecordSignatures[]={
 constexpr Signature expandedExtraSignatures[]={
 #include "game_signatures_206.inc"
 };
+// Later builds of the same code. Tried only when the pattern above is absent, and never on the checked build.
+constexpr Signature expandedAlternateSignatures[]={
+    // 2.06.01: the Interact row builder's stack frame is 16 bytes smaller.
+    {"menuDisplay",Method::Code,Expect::Code,false,"48 8B C4 48 89 58 08 44 89 40 18 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 B8 48 81 EC 10 01 00 00 C5 F8 29 70 B8 49 8B F1 45 8B E0 4C 8B F2 4C 8B F9",0,0,0,nullptr,0},
+};
 constexpr const char* recordCode[]={"mergeAppearance","copyPart","destroyRecord","copyRecord","applyAppearance"};
 
 const Signature& signatureFor(const Signature& stock,bool expanded){
@@ -310,6 +315,12 @@ void resolveExpandedExtras(const Image& image,Resolver& resolver,SignatureResult
     for(const auto& sig:expandedExtraSignatures){
         uint32_t rva=0;std::string why;
         bool ok=resolver.resolve(sig,rva,why);
+        if(!ok&&!result.checkedBuild)for(const auto& alternate:expandedAlternateSignatures){
+            if(std::strcmp(alternate.field,sig.field)!=0)continue;
+            std::string ignored;
+            ok=resolver.resolve(alternate,rva,ignored);
+            if(ok)break;
+        }
         if(ok&&sig.calls){
             const auto* target=expandedSlot(result,sig.calls);
             ok=target&&*target&&rva>=5&&calls(image,rva-5,*target);
@@ -381,7 +392,9 @@ DWORD WINAPI resolveRunningGame(LPVOID){
                 resolvedExpanded=result.expanded;
                 signatureGameLayout().store(&resolvedLayout,std::memory_order_release);
                 LOG_OK("[layout] Found %zu of %zu game addresses by code signature in %.1f s.",result.found,result.total,seconds);
-                if(result.layout.expandedRecords&&!result.checkedBuild)
+                if(steam20601(image.stamp,image.size,image.checksum))
+                    LOG("[layout] Steam 2.06.01 was recognised by signature.");
+                else if(result.layout.expandedRecords&&!result.checkedBuild)
                     LOG("[layout] Build %08X is not the checked Steam 2.06 executable. Its 2.06 code was recognised by signature, "
                         "so features run with the unverified game warning.",image.stamp);
                 if(!result.missing.empty())

@@ -13,7 +13,7 @@ class VenusBodies(unittest.TestCase):
 
     def test_both_reference_variants_share_the_declared_refit_baseline(self):
         self.assertEqual({body['variant'] for body in self.metadata['verified_variants']},{'Human Body','Elf Body'})
-        self.assertEqual(len(reference_hashes(self.metadata)),2)
+        self.assertEqual(len(reference_hashes(self.metadata)),4)
         for digest in reference_hashes(self.metadata):self.assertEqual(refit_reference(self.metadata,digest),self.metadata['sha256'])
         with self.assertRaises(ValueError):refit_reference(self.metadata,'not a checked geometry reference')
 
