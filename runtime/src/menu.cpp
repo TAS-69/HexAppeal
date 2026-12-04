@@ -294,7 +294,7 @@ static void dependencySettings(hex::Runtime& r){
     const auto dependency=r.dependencyStatus();
     const auto& status=*dependency;
     const auto state=[&](const char* label,bool available,const std::string& detail){ImGui::TextColored(available?green:muted,"%s  /  %s",label,available?"Ready":"Unavailable");tip(detail.c_str());};
-    const auto fileState=[&](const char* label,const hex::DependencyFile& file){ImGui::TextColored(!file.valid?muted:file.verified?green:gold,"%s / %s%s",label,!file.valid?"File needed":file.verified?"Verified":"Unverified",file.valid&&!file.verified?"  (!)":"");const auto detail=file.detail+(file.path.empty()?std::string{}:"\n"+file.path.u8string());tip(detail.c_str());};
+    const auto fileState=[&](const char* label,const hex::DependencyFile& file){ImGui::TextColored(!file.valid?muted:file.verified?green:gold,"%s / %s%s",label,!file.valid?"File needed":file.verified?(file.liveChecked?"Compatible":"Verified"):"Unverified",file.valid&&!file.verified?"  (!)":"");const auto detail=file.detail+(file.path.empty()?std::string{}:"\n"+file.path.u8string());tip(detail.c_str());};
     fileState("Crimson Desert",status.game);fileState("Instant Surgery",status.instant);
     if(status.bodyMode==hex::BodyMode::Vanilla)state("Vanilla body",status.bodyVerified,status.bodyDetail);
     else if(status.bodyMode==hex::BodyMode::Live)state("Live body",status.canShapeBody(),status.bodyDetail);
@@ -953,6 +953,8 @@ static void refitLineText(const hex::OutfitRefitLine& l,bool multiple){
     ImVec4 colour=muted;std::string text;
     if(l.state=="refit"){colour=green;text="Refit for Venus";}
     else if(l.state=="needs"&&l.installed=="enabled"&&l.current=="0"){colour=gold;text="Refit installed, made with other settings";}
+    else if(l.state=="needs"&&l.installed=="enabled"&&l.current=="2"){colour=gold;text="Refit installed, made from an earlier version of this piece";}
+    else if(l.state=="fits"&&l.installed!=""&&l.installed!="none"){colour=gold;text="Fits Venus now; an older refit is still installed";}
     else if(l.state=="needs"&&l.installed=="enabled"){colour=green;text="Refit installed";}
     else if(l.state=="needs"&&l.installed=="disabled"){colour=gold;text="Refit made, but \"Hex Appeal - Venus Fits (local)\" is not enabled in DMM";}
     else if(l.state=="needs"){colour=gold;text="Needs a refit for Venus";}
@@ -997,16 +999,21 @@ static void outfitRefitControl(hex::Runtime& runtime){
         attemptKey=key;attemptAt=now;std::string error;
         if(!hex::startOutfitRefit(name,key,parts,hex::OutfitRefitMode::Check,error))LOG("Outfit check could not start: %s",error.c_str());
     }
-    int needs=0,installedOld=0,installedOff=0,installed=0,clean=0;
+    // installedOld counts refits a new refit run replaces: made with other settings, made from an earlier
+    // version of the piece (the outfit mod was updated), or for a piece that now fits without one.
+    int needs=0,installedOld=0,otherSettings=0,olderPiece=0,fitsNow=0,installedOff=0,installed=0,clean=0;
     if(checked&&!refit.check.failed)for(const auto& l:refit.check.lines){
         if(l.state=="needs"&&l.installed=="none")++needs;
+        else if(l.state=="fits"&&l.installed!=""&&l.installed!="none"){++installedOld;++fitsNow;}
         else if(l.state=="needs"&&l.installed=="disabled")++installedOff;
-        else if(l.state=="needs"&&l.current=="0")++installedOld;
+        else if(l.state=="needs"&&l.current=="0"){++installedOld;++otherSettings;}
+        else if(l.state=="needs"&&l.current=="2"){++installedOld;++olderPiece;}
         else if(l.state=="needs")++installed;
         else if(l.state=="fits"||l.state=="loose"||l.state=="unsupported"||l.state=="kept")++clean;
     }
     const bool nothingToDo=checked&&!refit.check.failed&&needs+installedOld+installedOff+installed==0;
     const char* label=refit.running&&refit.runningMode!=hex::OutfitRefitMode::Check?"Refitting...":
+                      installedOld&&installedOld==fitsNow&&!needs&&!installed&&!installedOff?"Remove older refits":
                       installedOld&&!needs?"Refit again with current settings":installed&&!needs&&!installedOff?"Refit again":"Refit outfit for VENUS";
     ImGui::BeginDisabled(witch<0||parts.empty()||refit.running||!refit.helperReady||nothingToDo);
     if(ImGui::SmallButton(label)){
@@ -1046,7 +1053,9 @@ static void outfitRefitControl(hex::Runtime& runtime){
     if(nothingToDo)ImGui::TextColored(green,"%s's outfit already fits Venus. No refit needed.",name.c_str());
     else{
         if(needs)ImGui::TextColored(gold,"%d piece(s) need a refit for Venus.",needs);
-        if(installedOld)ImGui::TextColored(gold,"%d refit(s) were made with other settings. Refit again to replace them.",installedOld);
+        if(otherSettings)ImGui::TextColored(gold,"%d refit(s) were made with other settings. Refit again to replace them.",otherSettings);
+        if(olderPiece)ImGui::TextColored(gold,"%d refit(s) were made from an earlier version of the piece. Refit again to replace them.",olderPiece);
+        if(fitsNow)ImGui::TextColored(gold,"%d piece(s) now fit Venus, so their older refit is no longer needed.",fitsNow);
         if(installedOff)ImGui::TextColored(gold,"%d refit(s) are made, but \"Hex Appeal - Venus Fits (local)\" is not enabled in DMM.",installedOff);
         if(installed&&!needs&&!installedOld&&!installedOff){
             ImGui::TextColored(green,"%s's outfit is refit for Venus.",name.c_str());

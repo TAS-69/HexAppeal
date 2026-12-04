@@ -12,7 +12,8 @@ enum class BodyMode {Venus,Vanilla,Invalid,Live};
 struct DependencyPaths {
     std::filesystem::path managerConfig,modsDirectory,manifest,hexPreset,venusBody,legacyOutfitSource;
 };
-struct DependencyFile {bool valid=false;std::filesystem::path path;std::string detail;bool verified=false;};
+// liveChecked: not a checked file, but its interface passed Hex Appeal's live checks on this install.
+struct DependencyFile {bool valid=false;std::filesystem::path path;std::string detail;bool verified=false,liveChecked=false;};
 struct MountedRoute {std::string resource,sourceName;std::filesystem::path sourceFile;};
 struct MountedBodyIssue {int witch;std::string resource,reason;bool knownBody=false;};
 struct DependencyStatus {

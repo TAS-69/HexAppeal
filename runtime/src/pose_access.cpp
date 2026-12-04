@@ -11,7 +11,10 @@
 
 namespace hex {
 namespace {
+// Instant Surgery 0.9.6 fills 108 bytes. Remake 1.0.2 fills 112 and moves the name, so the call gets a larger
+// buffer and the fields are read only on 0.9.6's checked layout. Other builds rely on the game's own records.
 struct NativeIdentity {int32_t hero;uint32_t instance;char name[96];uint8_t valid;uint8_t extra[3];};
+union NativeIdentityBuffer {NativeIdentity identity;unsigned char bytes[512];};
 struct IdentityRow {const char* name;uint32_t key;int witch;};
 const IdentityRow identities[]={
     {"NHW_Unique_Modesty_Witch_Store",1002941,0},
@@ -23,9 +26,9 @@ const IdentityRow identities[]={
     {"NHW_Unique_power_Witch_1",1001369,4},
     {"NHW_WhiteCrow_Witch_6622",6622,5}
 };
-bool nativeIdentityGuard(HMODULE surgery,void* actor,NativeIdentity* out) {
+bool nativeIdentityGuard(HMODULE surgery,void* actor,NativeIdentityBuffer* out) {
     __try {
-        reinterpret_cast<NativeIdentity*(*)(NativeIdentity*,void*)>(reinterpret_cast<unsigned char*>(surgery)+surgeryLayout().identity)(out,actor);
+        reinterpret_cast<void*(*)(void*,void*)>(reinterpret_cast<unsigned char*>(surgery)+surgeryLayout().identity)(out->bytes,actor);
         return true;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
@@ -159,9 +162,11 @@ bool writable(const void* p,size_t bytes) {
 bool readWitchIdentity(HMODULE surgery,void* actor,ActorIdentity& output,int (*addonLookup)(std::string_view)) {
     if(!actor)return false;
     if(gameIdentity(actor,output,addonLookup))return true;
-    NativeIdentity value{};
+    if(surgeryLayout().discovered)return false;
+    NativeIdentityBuffer buffer{};
+    const auto& value=buffer.identity;
     const auto address=reinterpret_cast<uintptr_t>(actor);
-    return surgery&&nativeIdentityGuard(surgery,actor,&value)&&value.valid&&memchr(value.name,0,sizeof value.name)&&
+    return surgery&&nativeIdentityGuard(surgery,actor,&buffer)&&value.valid&&memchr(value.name,0,sizeof value.name)&&
         resolveCharacter(value.name,address,output,addonLookup);
 }
 bool readWardrobeIdentity(void* actor,ActorIdentity& output){

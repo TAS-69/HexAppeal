@@ -21,18 +21,27 @@ static void checkStatureInPlace(){
         throw std::runtime_error("a rejected stature pose partially changed its input");
 }
 
-// The menu flags of each inspected build. Only the test reads these; the plugin uses the export.
-struct InspectedBuild {const char* digest;const char* name;bool discovered;size_t initialized,window,visible;};
+// Each inspected build: the interface addresses Hex Appeal must find, and the menu flags only the test reads
+// (the plugin uses the export).
+struct InspectedBuild {const char* digest;const char* name;hex::SurgeryLayout layout;size_t initialized,window,visible;};
 constexpr InspectedBuild inspected[]={
-    {"92d7cab4e244004ea433d1079c42288a985627fce9cb585844030282e591f009","Instant Surgery 0.9.6",false,0x1CD4A0,0x1CD5E0,0x1CD028},
-    {"4be9e97f9c8c01e7927893f82d0d69c1072c0b79ab77d27de2f898a0601277ae","Instant Surgery Remake 1.0.1",true,0x1D64F0,0x1D6630,0x1D6078}};
+    {"92d7cab4e244004ea433d1079c42288a985627fce9cb585844030282e591f009","Instant Surgery 0.9.6",
+     {0x11E90,0x18D70,0xE960,0x12A80,0x13140,0x17D30,0x17FB0,0xC4900,0x129B70,0x129A80,0x12A730,false},0x1CD4A0,0x1CD5E0,0x1CD028},
+    {"4be9e97f9c8c01e7927893f82d0d69c1072c0b79ab77d27de2f898a0601277ae","Instant Surgery Remake 1.0.1",
+     {0x12370,0x19460,0xEE00,0x130A0,0x13760,0x183B0,0x18630,0xC9900,0x132BB0,0x132AC0,0x133780,true},0x1D64F0,0x1D6630,0x1D6078},
+    {"76cd53464b3fea89addc45312029de4d42c1c3155b20c1e3c17f2a8c85ebda45","Instant Surgery Remake 1.0.2",
+     {0x12370,0x194A0,0xEE00,0x130D0,0x13790,0x183F0,0x18670,0xC9900,0x132BB0,0x132AC0,0x133780,true},0x1D64F0,0x1D6630,0x1D6078}};
 static void checkLayout(const InspectedBuild& build){
     const auto& found=hex::surgeryLayout();
-    if(found.discovered!=build.discovered)throw std::runtime_error("the wrong interface table was selected");
-    const hex::SurgeryLayout expected=build.discovered?
-        hex::SurgeryLayout{0x12370,0x19460,0xEE00,0x130A0,0x13760,0x183B0,0x18630,0xC9900,0x132BB0,0x132AC0,0x133780,true}:
-        hex::SurgeryLayout{0x11E90,0x18D70,0xE960,0x12A80,0x13140,0x17D30,0x17FB0,0xC4900,0x129B70,0x129A80,0x12A730,false};
-    if(std::memcmp(&found,&expected,offsetof(hex::SurgeryLayout,discovered))!=0)throw std::runtime_error("an interface address differs from the inspected build");
+    if(found.discovered!=build.layout.discovered)throw std::runtime_error("the wrong interface table was selected");
+    if(std::memcmp(&found,&build.layout,offsetof(hex::SurgeryLayout,discovered))!=0)throw std::runtime_error("an interface address differs from the inspected build");
+}
+// For a build not listed above: the addresses the signature probe found, to inspect and list it.
+static void printLayout(){
+    const auto& l=hex::surgeryLayout();
+    std::cout<<std::hex<<std::uppercase<<"Found layout: {0x"<<l.identity<<",0x"<<l.update<<",0x"<<l.deform<<",0x"<<l.resolve<<",0x"<<
+        l.contextActor<<",0x"<<l.convert<<",0x"<<l.resolveProfile<<",0x"<<l.names<<",0x"<<l.macros<<",0x"<<l.minimumScale<<",0x"<<
+        l.lock<<","<<(l.discovered?"true":"false")<<"}\n"<<std::dec<<std::nouppercase;
 }
 
 int wmain(int argc,wchar_t** argv){try{
@@ -42,11 +51,11 @@ int wmain(int argc,wchar_t** argv){try{
     const auto digest=hex::sha256(argv[1]);
     const InspectedBuild* build=nullptr;
     for(const auto& candidate:inspected)if(digest==candidate.digest)build=&candidate;
-    if(!onlyProbe&&!build)throw std::runtime_error("unrecognized dependency");
     HMODULE m=LoadLibraryExW(argv[1],nullptr,DONT_RESOLVE_DLL_REFERENCES);
     if(!m)throw std::runtime_error("test image mapping failed");
     std::string error;
     if(!hex::probeSurgeryObserver(m,error)||!hex::probeSurgeryShaping(m,error))throw std::runtime_error(error);
+    if(!onlyProbe&&!build){printLayout();throw std::runtime_error("unrecognized dependency");}
     if(onlyProbe){
         auto* instruction=reinterpret_cast<unsigned char*>(m)+hex::surgeryLayout().deform;
         DWORD protection=0;

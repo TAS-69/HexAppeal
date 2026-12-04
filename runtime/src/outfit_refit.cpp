@@ -39,6 +39,15 @@ int readInt(const wchar_t* key,int fallback){return int(GetPrivateProfileIntW(L"
 std::string lower(std::string s){for(auto& c:s)c=char(std::tolower((unsigned char)c));return s;}
 std::string utf8(const fs::path& p){const auto s=p.u8string();return std::string(s.begin(),s.end());}
 std::string readFile(const fs::path& p){std::ifstream in(p,std::ios::binary);return std::string(std::istreambuf_iterator<char>(in),{});}
+// DMM keeps mods under the game folder, so nested outfit mods pass Windows' 260-character path limit
+// (DamiElf 2.5, Dusk and Dawn). Scans and reads use the extended-length form so those files are seen.
+fs::path extendedPath(const fs::path& p){
+    const auto text=p.lexically_normal().wstring();
+    if(text.rfind(L"\\\\?\\",0)==0)return p;
+    if(text.rfind(L"\\\\",0)==0)return fs::path(L"\\\\?\\UNC\\"+text.substr(2));
+    if(text.size()>2&&text[1]==L':'&&text[2]==L'\\')return fs::path(L"\\\\?\\"+text);
+    return p;
+}
 bool writeFile(const fs::path& p,const std::string& data){
     std::error_code ec;fs::create_directories(p.parent_path(),ec);
     auto temp=p;temp+=L".tmp";
@@ -145,10 +154,11 @@ public:
             if(!fs::is_directory(folder,ec))continue;
             kept.push_back(entry);
             const auto root=fs::weakly_canonical(folder,ec);
-            for(fs::recursive_directory_iterator it(folder,fs::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)){
+            const auto scan=extendedPath(folder);
+            for(fs::recursive_directory_iterator it(scan,fs::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)){
                 if(ec)break;
                 if(!it->is_regular_file(ec))continue;
-                auto rel=lower(utf8(it->path().lexically_relative(folder)));
+                auto rel=lower(utf8(it->path().lexically_relative(scan)));
                 std::replace(rel.begin(),rel.end(),'\\','/');
                 const auto at=rel.find("character/");
                 if(at==std::string::npos||(at&&rel[at-1]!='/'))continue;
@@ -183,10 +193,11 @@ public:
     }
     std::vector<std::pair<std::string,fs::path>> libraryBodies() const{
         std::vector<std::pair<std::string,fs::path>> out;std::error_code ec;
-        for(fs::recursive_directory_iterator it(mods,fs::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)){
+        const auto scan=extendedPath(mods);
+        for(fs::recursive_directory_iterator it(scan,fs::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)){
             if(ec)break;
             if(!it->is_regular_file(ec)||lower(utf8(it->path().filename()))!="phw_00_nude_00_0001_damian.pac")continue;
-            const auto rel=it->path().lexically_relative(mods);
+            const auto rel=it->path().lexically_relative(scan);
             auto part=rel.begin();std::string label=utf8(*part);
             if(++part!=rel.end()){const auto second=utf8(*part);if(!second.empty()&&(second[0]=='['||(second.size()>1&&std::isdigit((unsigned char)second[0])&&std::isdigit((unsigned char)second[1]))))label+=" / "+second;}
             out.push_back({label,it->path()});
@@ -224,7 +235,9 @@ std::string stem(const std::string& path){const auto slash=path.find_last_of('/'
 uint32_t fnv(const std::string& s){uint32_t h=2166136261u;for(const unsigned char c:s){h^=c;h*=16777619u;}return h;}
 std::string number(double v,int digits=1){std::ostringstream o;o.setf(std::ios::fixed);o.precision(digits);o<<v;return o.str();}
 
-struct Record {std::string part,settings,madeFor,from,time;};
+// source: checksum of the original piece the refit was made from; empty in records from 1.1.8 to 1.1.9.
+struct Record {std::string part,settings,madeFor,from,time,source;};
+std::string checksum(const std::string& data){char text[16];sprintf_s(text,"%08x",fnv(data));return text;}
 std::string settingsText(const OutfitRefitSettings& s){
     return std::to_string(s.rangeCm)+"/"+std::to_string(s.gapMm)+"/"+(s.tighten?"1":"0")+"/"+std::to_string(s.tightenMaxMm);
 }
@@ -235,13 +248,13 @@ std::map<std::string,Record> loadRecords(const fs::path& file,const fs::path& ou
         if(f.size()<6)continue;
         std::error_code ec;
         if(!fs::is_regular_file(output/L"files"/L"0009"/fs::u8path(f[0]),ec))continue;
-        out[f[0]]={f[1],f[2],f[3],f[4],f[5]};
+        out[f[0]]={f[1],f[2],f[3],f[4],f[5],f.size()>6?f[6]:std::string()};
     }
     return out;
 }
 bool saveRecords(const fs::path& file,const std::map<std::string,Record>& records){
     std::string text;
-    for(const auto& [model,r]:records)text+=model+'\t'+r.part+'\t'+r.settings+'\t'+r.madeFor+'\t'+r.from+'\t'+r.time+'\n';
+    for(const auto& [model,r]:records)text+=model+'\t'+r.part+'\t'+r.settings+'\t'+r.madeFor+'\t'+r.from+'\t'+r.time+'\t'+r.source+'\n';
     return writeFile(file,text);
 }
 std::string now(){
@@ -308,15 +321,18 @@ bool runOutfitRefit(const OutfitRefitJob& job,OutfitRefitResult& result) try{
             OutfitRefitLine line{part,stem(model),"","","","","none",""};
             std::error_code ec;
             const bool installedFile=fs::is_regular_file(output/L"files"/L"0009"/fs::u8path(model),ec);
+            std::string raw,origin;
+            // current: "1" made from this original with these settings, "0" other settings, "2" from an earlier
+            // version of the original piece (the outfit mod was updated since the refit).
             const auto finish=[&](){
                 if(installedFile&&fs::is_regular_file(output/L"files"/L"0009"/fs::u8path(model),ec)){
                     line.installed=enabled?"enabled":"disabled";
                     const auto r=records.find(model);
-                    line.current=r==records.end()?"":r->second.settings==settingsText(s)?"1":"0";
+                    line.current=r==records.end()?"":!raw.empty()&&!r->second.source.empty()&&r->second.source!=checksum(raw)?"2":
+                        r->second.settings==settingsText(s)?"1":"0";
                 }
                 result.lines.push_back(line);
             };
-            std::string raw,origin;
             if(!src.read(model,raw,origin)){line.state="missing";line.detail="Mesh not found";finish();continue;}
             line.source=pretty(origin);
             pac::Mesh garment;
@@ -379,7 +395,7 @@ bool runOutfitRefit(const OutfitRefitJob& job,OutfitRefitResult& result) try{
             std::string written;pac::WriteStats stats;
             if(!pac::rewrite(garment,full,written,stats,error)){line.state="kept";line.detail="could not write a clean mesh: "+error;dropOld(model,line);finish();continue;}
             if(!writeFile(output/L"files"/L"0009"/fs::u8path(model),written)){line.state="error";line.detail="could not write the refit file";finish();continue;}
-            records[model]={part,settingsText(s),line.madeFor,origin,now()};recordsChanged=true;
+            records[model]={part,settingsText(s),line.madeFor,origin,now(),checksum(raw)};recordsChanged=true;
             line.state="refit";line.installed=enabled?"enabled":"disabled";line.current="1";
             result.lines.push_back(line);++result.written;
         }

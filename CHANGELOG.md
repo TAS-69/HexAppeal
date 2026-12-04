@@ -1,5 +1,15 @@
 # Changes
 
+## 1.2.0
+
+- Works with **Two Reasons - Ultimate Full-body Physics Remake** 1.0.1 and 1.0.2 by Kendoins, which runs on Crimson Desert 2.06. Hex Appeal hands each character's shape to it before physics, so the shape and the body physics both apply. Before, Hex Appeal wrote the shape itself on 2.06 and Body Physics then skipped that character. The handoff starts only once Body Physics is simulating; with the original Two Reasons Body Physics 1.0.7, which doesn't run on 2.06, shaping works as before. A character Body Physics doesn't take within 5 seconds keeps Hex Appeal's own shape write. Checked in game with **[01] VENUS** and Instant Surgery Remake, and with each of 1.0.2's Sexualized, Realistic and Exaggerated presets.
+- **Instant Surgery Remake 1.0.2** is a verified version. It returns a larger character record than 1.0.1, so Hex Appeal now gives that call more room and reads the record only on Instant Surgery 0.9.6.
+- **Newer plugin versions work without a warning.** A version of Instant Surgery (original or Remake) or Two Reasons Body Physics that Hex Appeal hasn't been checked with now shows **Compatible** in **Settings → Dependencies & paths** once it passes Hex Appeal's live checks: Instant Surgery's shaping functions are found and pass their self-check, or Body Physics takes a shape through the handoff. Before, it showed **Unverified** with a warning even when everything worked. A version that fails a check still shows the warning, or blocks the feature it breaks.
+- The Venus refit now finds pieces in outfit mods nested past Windows' 260-character path limit, such as the Bladedancer and Voiddancer sets in **DamiElf 2.5**. Before, those pieces showed "Not found in the game or your mods".
+- The Venus refit notices when an outfit mod has changed a piece since it was refit, and when a piece now fits Venus without its older refit. **Outfit details** says which, and **Refit again with current settings** (or **Remove older refits**) replaces or removes those refits. Only refits made with 1.2.0 or later remember their original piece, so refits made by 1.1.8 or 1.1.9 can't show "made from an earlier version".
+- **DMM 5.5.0**'s updated runtime (DmmRuntime 1.4.1) is a checked version. Skin tone already worked with it through Hex Appeal's live check, which only added a log note.
+- Saved outfits now apply to characters the game draws but leaves out of its list of loaded characters, such as some hired workers. Before, they kept their default clothes until you opened **[HA] Wardrobe** on them. Within your outfit update range, Hex Appeal now also uses the characters the game is animating. **Not checked in game** with hired workers; witches and add-on characters still got their saved outfits at once.
+
 ## 1.1.9
 
 - Supports and verifies Crimson Desert **2.06.01** on Steam. 1.1.8 couldn't find one changed Interact menu function on it, so the native **[HA] Wardrobe** preview stayed off and the game showed as not verified. The Interact camera, depth of field and character hold work again, with **[01] VENUS** and **[02] Vanilla**.

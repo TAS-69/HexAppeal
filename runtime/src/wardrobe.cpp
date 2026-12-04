@@ -37,7 +37,6 @@ std::vector<std::pair<uintptr_t,ActorRef>> observedActorRefs(){
     return {actorRefs.begin(),actorRefs.end()};
 }
 std::atomic<bool> refreshReady{false};
-std::atomic<bool> checkingLoadedActors{false};
 std::atomic<uint32_t> refreshMask{0};
 std::array<std::atomic<uint64_t>,6> assemblyGeneration{};
 std::string refreshStatus="Outfit refresh diagnostics are disabled.";
@@ -141,7 +140,6 @@ bool updateWardrobeInRange(uint64_t now,int meters,uintptr_t preview){
     scanIssue="the player is not in the actor list";
     if(std::find(actors.begin(),end,player)==end)return false;
     scanIssue=nullptr;
-    checkingLoadedActors=true;
     Runtime::get().wardrobeScanAt=now;
     Runtime::get().wardrobeScanActors=list.size;
     // Classes Wardrobe skips near the player, logged once each, so a live log shows the class
@@ -162,13 +160,19 @@ bool updateWardrobeInRange(uint64_t now,int meters,uintptr_t preview){
         skippedClasses.insert(type);
         LOG("Wardrobe skips nearby actors of class rva=0x%llx.",static_cast<unsigned long long>(type-game));
     }
+    // Some characters the game draws, such as hired workers, are missing from the loaded-actor
+    // list. The renderer still reports them, so those within range are updated from that record.
+    static std::set<int> reportedUnlisted;
     const auto observed=observedActorRefs();
     for(const auto& [actor,ref]:observed){
         if(actor==preview||!wardrobeActorRecentlySeen(now,ref.seen))continue;
         WardrobePosition position;
         const bool positioned=readPosition(actor,game+layout.control,position);
-        if(needsObservedWardrobeUpdate(positioned,positioned&&inOutfitRange(origin,position,meters),
-           std::find(actors.begin(),end,actor)!=end))updateWardrobeActor(actor,now,ref.witch);
+        const bool listed=std::find(actors.begin(),end,actor)!=end;
+        if(!needsObservedWardrobeUpdate(positioned,positioned&&inOutfitRange(origin,position,meters),listed)||
+           updatedThisTick.count(actor)||!updateWardrobeActor(actor,now,ref.witch)||listed)continue;
+        if(reportedUnlisted.size()<64&&reportedUnlisted.insert(ref.witch).second)
+            LOG("Wardrobe is updating character %d from the renderer; the game's loaded-actor list doesn't include it.",ref.witch);
     }
     return true;
 }
@@ -226,7 +230,6 @@ void refreshFrame() noexcept {
         Runtime::get().wardrobeTickAt=tickNow;
         const bool updatedInRange=meters>0&&outfitRangeAvailable()&&updateWardrobeInRange(tickNow,meters,preview);
         if(preview)updateWardrobeActor(preview,tickNow);
-        if(!updatedInRange)checkingLoadedActors=false;
         static int reportedRange=-1;
         if(updatedInRange&&reportedRange!=meters){
             reportedRange=meters;
@@ -325,6 +328,27 @@ void trackWardrobeTarget(uintptr_t actor,int target) noexcept{
             age(runtime.wardrobeTickAt.load()),age(runtime.wardrobeScanAt.load()),runtime.wardrobeScanActors.load());
     }catch(...){}
 }
+void noteRenderedWardrobeActor(uintptr_t actor,int target) noexcept{
+    if(!actor||target<0)return;
+    try{
+        struct Sample {uintptr_t actor=0;uint64_t at=0;};
+        static thread_local std::array<Sample,64> samples{};
+        auto& sample=samples[(actor>>4)%samples.size()];
+        const auto now=GetTickCount64();
+        if(sample.actor==actor&&now-sample.at<200)return;
+        sample={actor,now};
+        std::unique_lock<std::mutex> guard(mutex,std::try_to_lock);
+        if(!guard)return;
+        auto& ref=actorRefs[actor];
+        if(ref.witch!=target)ref=ActorRef{};
+        ref.witch=target;ref.seen=now;
+        static uint64_t prunedAt=0;
+        if(now-prunedAt>=5000){
+            prunedAt=now;
+            for(auto i=actorRefs.begin();i!=actorRefs.end();)if(now-i->second.seen>10000)i=actorRefs.erase(i);else++i;
+        }
+    }catch(...){}
+}
 static void observeWardrobeActor(void* actor) noexcept;
 void startWardrobeRuntime(){
     if(!GetPrivateProfileIntW(L"Development",L"ObserveWardrobe",1,(Runtime::get().folder/L"HexAppeal.ini").c_str()))return;
@@ -346,8 +370,9 @@ void startWardrobeRuntime(){
     if(const auto thread=CreateThread(nullptr,0,worker,nullptr,0,nullptr))CloseHandle(thread);
     else reportWardrobeUnavailable("Windows could not start the native Wardrobe worker.");
 }
+// Runs during the loaded-actor scan too, so characters missing from that list are still recorded.
 static void observeWardrobeActor(void* actor) noexcept {
-    if(!loadedGameLayout()||checkingLoadedActors)return;
+    if(!loadedGameLayout())return;
     try{
     ActorIdentity identity;
     if(!readWardrobeIdentity(actor,identity))return;

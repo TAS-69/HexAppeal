@@ -70,9 +70,15 @@
       "alternative": {
         "name": "Instant Surgery - Ultimate Body Editor Remake",
         "creator": "Kendoins",
-        "version": "1.0.1",
+        "version": "1.0.2",
         "url": "https://www.nexusmods.com/crimsondesert/mods/4678",
-        "sha256": "4be9e97f9c8c01e7927893f82d0d69c1072c0b79ab77d27de2f898a0601277ae"
+        "sha256": "76cd53464b3fea89addc45312029de4d42c1c3155b20c1e3c17f2a8c85ebda45",
+        "also_verified": [
+          {
+            "version": "1.0.1",
+            "sha256": "4be9e97f9c8c01e7927893f82d0d69c1072c0b79ab77d27de2f898a0601277ae"
+          }
+        ]
       },
       "paths": [
         "bin64/InstantSurgery.asi"
@@ -81,13 +87,27 @@
   ],
   "native_dmm_dependency_enforcement": "unverified",
   "runtime_preset_api": "Hex Appeal private exact-version native integration; own backend ABI3. No supported upstream NPC outfit/colour SDK supplied.",
-  "instant_surgery_editor_menu_command": "Isolated ABI check PASS for inspected 0.9.6 and Remake 1.0.1; active-player editor command only.",
+  "instant_surgery_editor_menu_command": "Isolated ABI check PASS for inspected 0.9.6 and Remake 1.0.1 and 1.0.2; active-player editor command only.",
   "optional": [
     {
       "id": "body_physics",
       "name": "Two Reasons Body Physics",
       "creator": "AlexeySova",
       "url": "https://www.nexusmods.com/crimsondesert/mods/3636",
+      "alternative": {
+        "name": "Two Reasons - Ultimate Full-body Physics Remake",
+        "creator": "Kendoins",
+        "version": "1.0.2",
+        "url": "https://www.nexusmods.com/crimsondesert/mods/4679",
+        "sha256": "83cc68ce7984c81f37345e9f2c2f7f126f9e3290fa0e40a4a0870a81399f6f30",
+        "note": "Runs on Crimson Desert 2.06; 1.0.7 does not. The Sexualized, Realistic and Exaggerated downloads ship the same BodyPhysics.asi and differ only in BodyPhysics.ini.",
+        "also_verified": [
+          {
+            "version": "1.0.1",
+            "sha256": "a9d393cf35bc7698a756a25433a26338c3aca16263380311584d7b76805932e3"
+          }
+        ]
+      },
       "version": "1.0.7",
       "sha256": "6ed64a5136b3fd8a36fc1a3fcd02e62e102e7d0915f1c184daabd31c588db524",
       "purpose": "Optional external plugin. When loaded, its compatible pose acknowledgement interface is needed for coordinated updates.",
@@ -105,7 +125,7 @@
     }
   ],
   "wardrobe_api": "Original 0BSD C ABI v1, C++17 helper, definition generator, copied schemas, native part bindings/complete matrices, Base underwear policy and optional resource refresh. Provider assets remain external. Optional Hide outfit preference API and per-witch provider opt-in preserve the original v1 tables. Optional OutfitPolicy v1 supports owned-outfit replacement of base underwear without changing the saved visibility preference.",
-  "version_policy": "Unverified versions warn and remain usable. Missing installations and incorrect/unreadable paths block affected features. Actual incompatible interfaces return operation errors.",
+  "version_policy": "Unverified versions warn and remain usable. A new Instant Surgery or Two Reasons Body Physics version shows Compatible without a warning once it passes the live interface checks (shaping self-check; physics handoff). Missing installations and incorrect/unreadable paths block affected features. Actual incompatible interfaces return operation errors.",
   "references": [
     {
       "id": "sexy_witches",

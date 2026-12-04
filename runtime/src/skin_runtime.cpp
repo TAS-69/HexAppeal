@@ -40,6 +40,9 @@ constexpr DmmLayout dmmLayouts[]{
      {0x48,0x81,0xec,0x88,0,0,0,0x48,0x8b,0x05,0x72,0x7e,0x04,0,0x48,0x33}},
     {"3e13a921b80ee8b08b12de42bf2834a78ad6be6ebeb67ad2bfcdd3e8e579569a",0x9400,0x9671,0x52850,0x52580,0x52418,
      {0x48,0x81,0xec,0x88,0,0,0,0x48,0x8b,0x05,0xf2,0x7c,0x04,0,0x48,0x33}},
+    // DMM 5.5.0's runtime: the same lookup code and data offsets as the row above.
+    {"9fd83cb6aa81d0e3d62f3f5fe4083f8574ac5de33a6bf00c3877251a644c1ccc",0x9400,0x9671,0x52850,0x52580,0x52418,
+     {0x48,0x81,0xec,0x88,0,0,0,0x48,0x8b,0x05,0xf2,0x7c,0x04,0,0x48,0x33}},
 };
 constexpr unsigned char lookupTail[]{0xc4,0x48,0x89,0x44,0x24,0x50,0xe8,0x05,0x06,0,0,0x48,0x85,0xc0,0x0f,0x84};
 
@@ -242,6 +245,10 @@ DWORD WINAPI prepare(LPVOID location){
             LOG("Unverified DMM runtime version. Checking the mounted skin file records.");
             for(const auto& candidate:dmmLayouts){
                 if(!lookupReady(candidate))continue;
+                // Rows for different runtime versions can share one layout; only a different one is ambiguous.
+                if(layout&&layout->lookup==candidate.lookup&&layout->pathReturn==candidate.pathReturn&&layout->fileCount==candidate.fileCount&&
+                   layout->looseReader==candidate.looseReader&&layout->looseTable==candidate.looseTable&&
+                   !memcmp(layout->lookupPrefix,candidate.lookupPrefix,sizeof candidate.lookupPrefix))continue;
                 if(layout)throw std::runtime_error("Multiple mounted file layouts matched DMM's runtime instructions.");
                 layout=&candidate;
             }

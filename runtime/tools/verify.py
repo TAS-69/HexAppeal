@@ -5,14 +5,15 @@ from zipfile import ZipFile
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description='Run offline runtime checks. Does not launch Crimson Desert.')
 parser.add_argument('--instant', type=Path, help='Installed InstantSurgery.asi; a test copy is made without modifying the original.')
-parser.add_argument('--instant-remake', type=Path, help='InstantSurgery.asi of Instant Surgery Remake 1.0.1; a test copy is made without modifying the original.')
+parser.add_argument('--instant-remake', type=Path, action='append', help='InstantSurgery.asi of an inspected Instant Surgery Remake (1.0.1 or 1.0.2); repeat for each. A test copy is made without modifying the original.')
 parser.add_argument('--game', type=Path, help='Read the actual DMM manifest and test conflicting-body rejection in an isolated fixture.')
 parser.add_argument('--venus-human', type=Path, help='Check the original Venus Body for Damiane 2.6 Human Body on both manifest aliases. Requires --game.')
 args = parser.parse_args()
 if args.venus_human and not args.game:parser.error('--venus-human requires --game')
-for name in ('instant','instant_remake','game','venus_human'):
+for name in ('instant','game','venus_human'):
     value=getattr(args,name)
     if value is not None:setattr(args,name,value.resolve())
+args.instant_remake=[value.resolve() for value in args.instant_remake or []]
 temporary = tempfile.TemporaryDirectory(prefix='hexappeal-')
 fixture = Path(temporary.name)
 build = root / 'build'
@@ -102,13 +103,14 @@ if args.instant:
     unknown = fixture / 'InstantSurgery-unverified-test-copy.asi'
     unknown.write_bytes(copy.read_bytes()+b'Hex Appeal version-probe fixture')
     commands.append(('unverified_native_interface', [str(build/'native_menu_test.exe'), str(unknown), '--probe-only']))
-if args.instant_remake:
-    remake = fixture / 'InstantSurgery-remake-test-copy.asi'
-    shutil.copyfile(args.instant_remake, remake)
-    commands.append(('remake_menu_export', [str(build/'native_menu_test.exe'), str(remake)]))
-    changed = fixture / 'InstantSurgery-remake-unverified-test-copy.asi'
+for index,source in enumerate(args.instant_remake):
+    suffix='' if index==0 else f'_{index+1}'   # the first Remake keeps the original check names
+    remake = fixture / f'InstantSurgery-remake{suffix}-test-copy.asi'
+    shutil.copyfile(source, remake)
+    commands.append(('remake_menu_export'+suffix, [str(build/'native_menu_test.exe'), str(remake)]))
+    changed = fixture / f'InstantSurgery-remake{suffix}-unverified-test-copy.asi'
     changed.write_bytes(remake.read_bytes()+b'Hex Appeal version-probe fixture')
-    commands.append(('unverified_remake_interface', [str(build/'native_menu_test.exe'), str(changed), '--probe-only']))
+    commands.append(('unverified_remake_interface'+suffix, [str(build/'native_menu_test.exe'), str(changed), '--probe-only']))
 
 def run(item):
     name, command = item

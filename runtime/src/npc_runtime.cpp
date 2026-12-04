@@ -99,6 +99,18 @@ struct RuntimeState {
     std::array<DWORD,characterCapacity> capturedAt{};
     std::array<std::atomic<uint64_t>,characterCapacity> physicsCalls{};
     std::atomic<bool> physicsRoute{false};
+    // On 2.06 Hex Appeal attaches to the upload itself. The handoff starts only once Two Reasons calls
+    // Instant Surgery's pose export, and a character it doesn't take within 5 s keeps the direct write.
+    bool directUpload=false;
+    std::atomic<bool> physicsHandoff{false};
+    std::atomic<uint64_t> physicsCallAt{0};
+    std::atomic<bool> physicsServed{false};  // Two Reasons has taken a selected shape before physics
+    struct PhysicsWait {uint64_t failingSince=0;DWORD seen=0;bool declined=false,served=false;};
+    std::map<uintptr_t,PhysicsWait> physicsWaits;  // by actor, under applicationMutex
+    // Two Reasons calls the pose export after the upload Hex Appeal checks, so its receipt matches the
+    // animation Hex Appeal saw one upload earlier. By (actor, skeleton), under applicationMutex.
+    struct UploadedAnimation {std::vector<PoseMatrix> animation;DWORD seen=0;};
+    std::map<std::pair<uintptr_t,uintptr_t>,UploadedAnimation> uploadedAnimations;
     int (*physicsApplied)(void*)=nullptr;
     std::map<std::pair<uintptr_t,uintptr_t>,PhysicsReceipt> receipts;
     DWORD receiptsPrunedAt=0;
@@ -341,24 +353,45 @@ bool updateActor(void* upload,void* model,void* actor,const ActorIdentity& ident
         if(savePoseObservation(s.observations,identity,parts,frame,error))LOG("Captured read-only pose observation for %s, frame %u, %zu shared buffers.",identity.name,frame,parts.size());
         else LOG_ERR("Pose observation failed: %s",error.c_str());
     }
-    if(s.physicsRoute) {
-        application.unlock();
-        const auto nativeLock=reinterpret_cast<PSRWLOCK>(reinterpret_cast<unsigned char*>(s.module)+surgeryLayout().lock);
-        ReleaseSRWLockExclusive(nativeLock);
+    const auto actorKey=reinterpret_cast<uintptr_t>(actor);
+    bool declined=false;
+    if(s.physicsRoute&&s.directUpload){
+        auto& wait=s.physicsWaits[actorKey];
+        wait.seen=GetTickCount();declined=wait.declined;
+        if(s.physicsWaits.size()>64)
+            for(auto it=s.physicsWaits.begin();it!=s.physicsWaits.end();)
+                if(it->first!=actorKey&&GetTickCount()-it->second.seen>30000)it=s.physicsWaits.erase(it);else ++it;
+    }
+    if(s.physicsRoute&&!declined) {
         bool applied=true;
         size_t renderPartCount=0;
-        for(const auto& part:parts)for(const auto renderPart:part.renderParts){
-            applied=physicsAppliedGuard(s.physicsApplied,renderPart)&&applied;
-            ++renderPartCount;
+        for(const auto& part:parts)renderPartCount+=part.renderParts.size();
+        // Before 2.06 Two Reasons confirms each render part. On 2.06 Hex Appeal checks inside the upload,
+        // before Two Reasons records it, so the receipt below is the confirmation: Two Reasons copies the
+        // returned pose into this buffer before it simulates.
+        if(!s.directUpload){
+            application.unlock();
+            const auto nativeLock=reinterpret_cast<PSRWLOCK>(reinterpret_cast<unsigned char*>(s.module)+surgeryLayout().lock);
+            ReleaseSRWLockExclusive(nativeLock);
+            for(const auto& part:parts)for(const auto renderPart:part.renderParts)
+                applied=physicsAppliedGuard(s.physicsApplied,renderPart)&&applied;
+            AcquireSRWLockExclusive(nativeLock);
+            application.lock();
         }
         applied=renderPartCount&&applied;
-        AcquireSRWLockExclusive(nativeLock);
-        application.lock();
         if(isAddon?currentAddonPose(target)!=addonPose:std::atomic_load(&s.active)!=snapshot)return true;
         bool sourcesMatch=true,versionsMatch=true;
         for(const auto& part:parts) {
-            const auto receipt=s.receipts.find({reinterpret_cast<uintptr_t>(actor),part.skeleton});
-            const bool matching=receipt!=s.receipts.end()&&GetTickCount()-receipt->second.tick<500&&receipt->second.animation==part.animation&&receipt->second.bones.size()==part.bones.size()&&memcmp(receipt->second.bones.data(),part.bones.data(),part.bones.size()*sizeof(ShapeBone))==0;
+            const std::pair<uintptr_t,uintptr_t> key{actorKey,part.skeleton};
+            const auto receipt=s.receipts.find(key);
+            std::vector<PoseMatrix> earlier;
+            if(s.directUpload){
+                auto& uploaded=s.uploadedAnimations[key];
+                earlier=std::move(uploaded.animation);
+                uploaded.animation=part.animation;uploaded.seen=GetTickCount();
+            }
+            const auto& expected=s.directUpload?earlier:part.animation;
+            const bool matching=receipt!=s.receipts.end()&&GetTickCount()-receipt->second.tick<500&&receipt->second.animation==expected&&receipt->second.bones.size()==part.bones.size()&&memcmp(receipt->second.bones.data(),part.bones.data(),part.bones.size()*sizeof(ShapeBone))==0;
             sourcesMatch=matching&&sourcesMatch;
             versionsMatch=matching&&receipt->second.supplied&&receipt->second.version==version&&versionsMatch;
         }
@@ -370,11 +403,30 @@ bool updateActor(void* upload,void* model,void* actor,const ActorIdentity& ident
             if(!isAddon)setStatus(std::string(identity.name)+": physics route observed; original pose match "+(sourcesMatch?"confirmed.":"pending."));
             return false;
         }
+        if(s.directUpload){
+            if(s.uploadedAnimations.size()>64)
+                for(auto it=s.uploadedAnimations.begin();it!=s.uploadedAnimations.end();)
+                    if(GetTickCount()-it->second.seen>30000)it=s.uploadedAnimations.erase(it);else ++it;
+            auto& wait=s.physicsWaits[actorKey];
+            const auto now=GetTickCount64();
+            if(sourcesMatch&&versionsMatch&&applied){
+                wait.failingSince=0;
+                if(!wait.served){wait.served=true;LOG("Two Reasons Body Physics took %s's shape before physics.",identity.name);}
+            }
+            else if(!wait.failingSince)wait.failingSince=now;
+            else if(now-wait.failingSince>=5000){
+                wait.declined=true;
+                LOG("Two Reasons Body Physics did not take %s's shape within 5 s (source=%d shape=%d applied=%d). Hex Appeal writes it directly.",
+                    identity.name,sourcesMatch,versionsMatch,applied);
+                return true;
+            }
+        }
         if(!sourcesMatch||!versionsMatch||!applied) {
             if(!isAddon)setStatus(std::string(identity.name)+": waiting for the selected body and outfit physics uploads.");
             return !isAddon||versionsMatch;
         }
         for(const auto& part:parts)if(!poseBytesEqual(part.destination,part.source))return true;
+        s.physicsServed=true;
         appliedShape(parts.size());return true;
     }
     auto& cache=s.actors[reinterpret_cast<uintptr_t>(actor)];
@@ -469,6 +521,7 @@ void updateGameUpload(void* upload,void* model){
     auto* actor=readUploadActor(model);
     ActorIdentity identity;
     if(!actor||!readWardrobeIdentity(actor,identity))return;
+    noteRenderedWardrobeActor(reinterpret_cast<uintptr_t>(actor),identity.witch);
     struct SurgeryLock {
         PSRWLOCK lock;
         explicit SurgeryLock(HMODULE module):lock(reinterpret_cast<PSRWLOCK>(reinterpret_cast<uintptr_t>(module)+surgeryLayout().lock)){
@@ -512,6 +565,7 @@ bool installGamePoseUpload(){
 }
 int observedPhysicsPose(void* context,void* skeleton,const PoseMatrix* source,PoseMatrix* destination,uint32_t count,uint64_t* stamp) {
     auto& s=state();ActorIdentity identity;
+    s.physicsCallAt=GetTickCount64();
     bool observed=readContextWitchIdentity(s.module,context,identity,addonTargetForRecord);
     const bool isAddon=observed&&identity.witch>=firstAddonCharacter;
     const auto addonPose=isAddon?currentAddonPose(identity.witch):nullptr;
@@ -586,6 +640,15 @@ DWORD WINAPI worker(void*) {
         scannedAt=now;scannedRevision=revision;
         try {dependencies=inspectDependencies(game,r.configuredDependencyPaths());}
         catch(...){dependencies={};dependencies.scanned=true;dependencies.bodyDetail="Dependency detection failed. Check the paths in Settings.";}
+        // A version that is not on the checked list but passes the live interface checks is shown as compatible.
+        if(dependencies.instant.valid&&!dependencies.instant.verified&&engineBound&&s.module){
+            dependencies.instant.verified=dependencies.instant.liveChecked=true;
+            dependencies.instant.detail="Compatible: this version passed Hex Appeal's live checks of Instant Surgery's shaping interface.";
+        }
+        if(dependencies.physics.valid&&!dependencies.physics.verified&&s.physicsServed){
+            dependencies.physics.verified=dependencies.physics.liveChecked=true;
+            dependencies.physics.detail="Compatible: this version takes Hex Appeal's shapes before physics.";
+        }
         const bool oldHex=r.hexAvailable.load(),oldShape=r.shapingAvailable.load();
         bool hexReady=false,presetLoaded=false;hexError.clear();
         {std::lock_guard<std::mutex> engineLock(s.engineMutex);
@@ -623,7 +686,7 @@ DWORD WINAPI worker(void*) {
     bool reportedPhysicsIssue=false;
     const auto tryOptionalPhysics=[&](){
         const auto now=GetTickCount64();
-        if(gamePoseUpload||!engineBound||!checkPhysics||s.physicsRoute||now<nextPhysicsCheck)return;
+        if(!engineBound||!checkPhysics||s.physicsRoute||s.physicsHandoff||now<nextPhysicsCheck)return;
         nextPhysicsCheck=now+2000;
         const auto bodyPhysics=GetModuleHandleW(L"BodyPhysics.asi");
         if(!bodyPhysics)return;
@@ -637,6 +700,11 @@ DWORD WINAPI worker(void*) {
             const bool resolverCreated=poseCreated&&MH_CreateHook(resolver,reinterpret_cast<void*>(&hookedResolveProfile),reinterpret_cast<void**>(&originalResolveProfile))==MH_OK;
             if(resolverCreated&&MH_QueueEnableHook(resolver)==MH_OK&&MH_QueueEnableHook(physics)==MH_OK&&MH_ApplyQueued()==MH_OK){
                 s.physicsApplied=reinterpret_cast<int(*)(void*)>(query);
+                if(gamePoseUpload){
+                    s.physicsHandoff=true;
+                    LOG("Two Reasons Body Physics is loaded. Hex Appeal hands its shapes to it once it simulates a character, and writes them directly until then.");
+                    return;
+                }
                 s.physicsRoute=true;
                 LOG("Optional Two Reasons Body Physics handoff enabled. Hex Appeal owns both shaping hooks in Instant Surgery.");
                 return;
@@ -675,6 +743,7 @@ DWORD WINAPI worker(void*) {
             const auto target=reinterpret_cast<unsigned char*>(module)+surgeryLayout().update;
             s.allowWrites=allowNpcWrites&&engineBound;
             gamePoseUpload=engineBound&&installGamePoseUpload();
+            s.directUpload=gamePoseUpload;
             const bool prepared=!gamePoseUpload&&MH_CreateHook(target,reinterpret_cast<void*>(&hookedUpdate),reinterpret_cast<void**>(&originalUpdate))==MH_OK;
             const bool installed=gamePoseUpload||(prepared&&MH_EnableHook(target)==MH_OK);
             if(!installed){
@@ -727,8 +796,17 @@ DWORD WINAPI worker(void*) {
                 rescan(true);
             }
         }
-        rescan();
+        static bool servedPublished=false;
+        rescan(!servedPublished&&s.physicsServed);
+        if(s.physicsServed)servedPublished=true;
         tryOptionalPhysics();
+        if(s.physicsHandoff&&!s.physicsRoute){
+            const auto called=s.physicsCallAt.load();
+            if(called&&GetTickCount64()-called<2000){
+                s.physicsRoute=true;
+                LOG("Two Reasons Body Physics is simulating characters. Hex Appeal now hands its shapes to it before physics.");
+            }
+        }
         prepareAddonPoses();
         {
             std::lock_guard<std::mutex> application(s.applicationMutex);

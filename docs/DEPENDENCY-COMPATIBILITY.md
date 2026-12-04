@@ -1,6 +1,6 @@
 # Dependency compatibility
 
-The dependency checks separate the installed version from the checks needed to use each feature. A new hash produces an **Unverified** warning. Readable files and a passing native interface remain usable. Failed requirements produce a **Blocked** state with the specific reason. Version 1.0.1 also checks the selected witch body independently of Venus Body for Damiane installed for Damiane.
+The dependency checks separate the installed version from the checks needed to use each feature. A new hash produces an **Unverified** warning. Readable files and a passing native interface remain usable. From 1.2.0, a new Instant Surgery (original or Remake) or Two Reasons Body Physics version shows **Compatible** instead, without a warning, once it passes the live checks below. Failed requirements produce a **Blocked** state with the specific reason. Version 1.0.1 also checks the selected witch body independently of Venus Body for Damiane installed for Damiane.
 
 Open **F9 → Settings → Dependencies & paths**. File rows show which downloads were found and verified. **Feature checks** show whether the active integration is ready. Hover a blocked row or its error icon for the cause.
 
@@ -8,6 +8,8 @@ Open **F9 → Settings → Dependencies & paths**. File rows show which download
 | --- | --- |
 | Known file, checks pass | Feature is ready |
 | Unverified file, checks pass | Feature remains usable with the version warning |
+| New Instant Surgery version whose shaping functions are found and pass the neutral-shape self-check | **Compatible**, no warning |
+| New Two Reasons Body Physics version that has taken a shape through the handoff | **Compatible**, no warning |
 | File missing, unreadable or wrong basic format | Affected feature is blocked |
 | Native function, export, metadata or ownership check fails | Affected operation is blocked with its actual interface error |
 | Hex's Hentai Preset contains an unsupported setting | HEX is held; VENUS/FLAT and independent controls remain available when their own requirements pass |
