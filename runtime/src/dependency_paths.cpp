@@ -267,9 +267,11 @@ DependencyStatus inspectDependencies(const fs::path& game,const DependencyPaths&
     DependencyStatus result;result.scanned=true;const auto base=absolute(game,game);
     const auto nativeFile=[&](const fs::path& path,const char* hash,const char* label){DependencyFile file;file.path=path;file.valid=readableDependency(path);const auto digest=file.valid?sha256(path,true):std::string{};const std::string_view name=label;file.verified=file.valid&&((hash&&digest==hash)||(name=="Crimson Desert"&&checkedGameDigest(digest))||(name=="Character Creator"&&verifiedCreatorVersion(digest))||
         (name=="Instant Surgery"&&(digest=="4be9e97f9c8c01e7927893f82d0d69c1072c0b79ab77d27de2f898a0601277ae"||    // Instant Surgery Remake 1.0.1
-                                   digest=="76cd53464b3fea89addc45312029de4d42c1c3155b20c1e3c17f2a8c85ebda45"))||  // and 1.0.2
+                                   digest=="76cd53464b3fea89addc45312029de4d42c1c3155b20c1e3c17f2a8c85ebda45"||    // and 1.0.2
+                                   digest=="65234dbdd971344689d63764aa225bf598dfe893d43f8933e0dda487528c8607"))||  // and 1.0.3
         (name=="Two Reasons Body Physics"&&(digest=="a9d393cf35bc7698a756a25433a26338c3aca16263380311584d7b76805932e3"||  // Kendoins' Body Physics Remake 1.0.1
-                                            digest=="83cc68ce7984c81f37345e9f2c2f7f126f9e3290fa0e40a4a0870a81399f6f30")));  // and 1.0.2
+                                            digest=="83cc68ce7984c81f37345e9f2c2f7f126f9e3290fa0e40a4a0870a81399f6f30"||    // and 1.0.2
+                                            digest=="f7d4011e6273159a2830b98dff290d2a1cf2477859fe6da3bdf63991bcd4dd16")));  // and 1.0.3
         file.detail=!file.valid?std::string(label)+" is not installed or its file is unreadable.":file.verified?"Verified installed version":unverifiedDependency(label);return file;};
     result.game=nativeFile(base/L"bin64/CrimsonDesert.exe",nullptr,"Crimson Desert");
     result.instant=nativeFile(base/L"bin64/InstantSurgery.asi","92d7cab4e244004ea433d1079c42288a985627fce9cb585844030282e591f009","Instant Surgery");

@@ -12,6 +12,7 @@
 #include "character_addons.h"
 #include <MinHook.h>
 #include <array>
+#include <atomic>
 #include <algorithm>
 #include <cstring>
 #include <mutex>
@@ -64,6 +65,15 @@ std::array<WardrobeTarget,8> wardrobeTargets{};
 std::mutex targetMutex;
 std::set<uintptr_t> updatedThisTick;  // game thread only
 const char* scanIssue=nullptr;        // game thread only
+// How plainly the player steers this character: the game marks the played character's control with two fields set on
+// it alone (control +0x1f8 is 1, and +0x238 has 0x100 in its second byte), as F.A.P.S found. Two marks, one, or none.
+int playedMarks(uintptr_t actor,uintptr_t controlType){
+    const auto components=actor?pointerGuard(actor+0x68):0;
+    const auto control=components?pointerGuard(components+0x40):0;
+    if(!control||pointerGuard(control)!=controlType||pointerGuard(control+8)!=actor)return 0;
+    const auto steered=wordGuard(control+0x1f8),flags=wordGuard(control+0x238);
+    return int(steered==1)+int((flags&0xff00)==0x100);
+}
 bool readPosition(uintptr_t actor,uintptr_t controlType,WardrobePosition& position){
     if(!actor)return false;
     const auto components=pointerGuard(actor+0x68);
@@ -140,6 +150,30 @@ bool updateWardrobeInRange(uint64_t now,int meters,uintptr_t preview){
     scanIssue="the player is not in the actor list";
     if(std::find(actors.begin(),end,player)==end)return false;
     scanIssue=nullptr;
+    // Game build 6b196c20 keeps Kliff in the manager's player slot while the player steers Damiane or Oongka, who
+    // can be far away. Range is measured from the one character marked as steered, when exactly one is.
+    // The game clears those marks for a moment in menus and interactions, so the last character found steered is kept
+    // while it is still loaded and no other one is marked; Kliff in the slot being marked ends that.
+    static uintptr_t steeredBefore=0;
+    uintptr_t played=player;
+    if(playedMarks(player,game+layout.control)<2){
+        uintptr_t marked=0;unsigned markedCount=0;bool keptLoaded=false;
+        for(auto entry=actors.begin();entry!=end;++entry){
+            if(*entry==player||pointerGuard(*entry)!=game+layout.playerActor)continue;
+            if(*entry==steeredBefore)keptLoaded=true;
+            if(playedMarks(*entry,game+layout.control)==2){marked=*entry;++markedCount;}
+        }
+        const auto candidate=markedCount==1?marked:markedCount==0&&keptLoaded?steeredBefore:0;
+        WardrobePosition steered;
+        if(candidate&&readPosition(candidate,game+layout.control,steered)){played=candidate;origin=steered;}
+        steeredBefore=played!=player?played:markedCount==0&&!keptLoaded?0:steeredBefore;
+    }else steeredBefore=0;
+    static uintptr_t reportedPlayed=0;
+    if(played!=reportedPlayed){
+        reportedPlayed=played;
+        LOG(played==player?"Wardrobe measures outfit range from the player.":
+            "Wardrobe measures outfit range from the character the player steers, not the game's main player slot.");
+    }
     Runtime::get().wardrobeScanAt=now;
     Runtime::get().wardrobeScanActors=list.size;
     // Classes Wardrobe skips near the player, logged once each, so a live log shows the class
@@ -147,7 +181,7 @@ bool updateWardrobeInRange(uint64_t now,int meters,uintptr_t preview){
     static std::set<uintptr_t> skippedClasses;
     for(auto entry=actors.begin();entry!=end;++entry){
         const auto actor=*entry;
-        if(actor==player||actor==preview)continue;
+        if(actor==player||actor==played||actor==preview)continue;
         WardrobePosition position;
         if(isWardrobeNpc(actor,game)){
             if(readPosition(actor,game+layout.control,position)&&inOutfitRange(origin,position,meters))
@@ -165,12 +199,15 @@ bool updateWardrobeInRange(uint64_t now,int meters,uintptr_t preview){
     static std::set<int> reportedUnlisted;
     const auto observed=observedActorRefs();
     for(const auto& [actor,ref]:observed){
-        if(actor==preview||!wardrobeActorRecentlySeen(now,ref.seen))continue;
+        const bool fresh=wardrobeActorRecentlySeen(now,ref.seen);
         WardrobePosition position;
-        const bool positioned=readPosition(actor,game+layout.control,position);
-        const bool listed=std::find(actors.begin(),end,actor)!=end;
-        if(!needsObservedWardrobeUpdate(positioned,positioned&&inOutfitRange(origin,position,meters),listed)||
-           updatedThisTick.count(actor)||!updateWardrobeActor(actor,now,ref.witch)||listed)continue;
+        const bool positioned=fresh&&readPosition(actor,game+layout.control,position);
+        const bool listed=fresh&&std::find(actors.begin(),end,actor)!=end;
+        const bool inRange=positioned&&inOutfitRange(origin,position,meters);
+        const bool already=updatedThisTick.count(actor)!=0;
+        const bool wanted=actor!=preview&&fresh&&needsObservedWardrobeUpdate(positioned,inRange,listed)&&!already;
+        const bool updated=wanted&&updateWardrobeActor(actor,now,ref.witch);
+        if(!updated||listed)continue;
         if(reportedUnlisted.size()<64&&reportedUnlisted.insert(ref.witch).second)
             LOG("Wardrobe is updating character %d from the renderer; the game's loaded-actor list doesn't include it.",ref.witch);
     }

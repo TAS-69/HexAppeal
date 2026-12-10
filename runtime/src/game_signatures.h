@@ -33,6 +33,10 @@ struct SignatureResult {
     size_t found=0,total=0;
     std::string detail;   // the field that failed and why, or a summary
     std::string missing;  // optional 2.06 addresses that did not resolve, and why
+    // Classes the build has no RTTI for (game build 6b196c20 dropped it from them): every other required address was
+    // found, and these are learned from the live game instead (resolveRunningGame). 'ok' stays false until they are.
+    std::string learn;
+    bool deferred=false;
 };
 // Resolves every address in the PE image at 'image': the running game, or
 // CrimsonDesert.exe mapped as an image. Values are RVAs.

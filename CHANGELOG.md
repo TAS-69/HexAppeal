@@ -1,5 +1,15 @@
 # Changes
 
+## 1.2.1
+
+- Works with Crimson Desert's **2026-12-10 update** (Steam, game build 6b196c20). That build drops the class names Hex Appeal used to find characters, so Hex Appeal now learns them from the running game once you're in the world, usually within a minute or two of loading in. The log lists each one as it's learned. Checked in game on Elowen and Lyselia, playing as Damiane and as Kliff, with Kendoins' updated **Instant Surgery Remake 1.0.3** and **Two Reasons Remake 1.0.3**, and DMM 5.6.0: Shape, Weight, the HEX preset, saved outfits, outfit switching, **Hide outfit**, base underwear and the **[HA] Wardrobe** Interact row.
+- Shaping reads each body where the update moved its parts. Hex Appeal now takes those positions from the game's own animation code at startup, so a later build that moves them again is followed without an update.
+- **Outfit update range** now counts from the character you're steering. Since the update the game keeps Kliff in its main player slot while you play Damiane or Oongka, so a witch standing next to Damiane counted as far away and Wardrobe left her alone.
+- **[HA] Wardrobe** shows on the Interact menu again. The update's copy protection moved some of the game's menu code where Hex Appeal can't find it, so on such a build the row goes into any of the witch's interaction lists that holds the game's own Interact entry. The log names each place the row was added, once.
+- The Interact preview holds the witch again. The update moved the Interact menu's own fields 8 bytes on, made its rows bigger and gave its confirm step a larger frame, so the preview route stood down. Hex Appeal now reads the menu's layout from the game's code that picks a row, and the log says what it found. Checked in game on Elowen and Lyselia: picking **[HA] Wardrobe** entered the game's Interact mode for the preview and left it cleanly. Neither witch was walking about at the time, so the hold itself was only seen to engage.
+- The 10 December 2026 update on Steam, **Instant Surgery Remake 1.0.3** and **Two Reasons Body Physics Remake 1.0.3** are verified versions, so **Settings → Dependencies & paths** no longer says the game "has not been verified", and the two plugins show Verified instead of Compatible.
+- Two of the alternative menu builders the game used on 2.06 aren't found on this build. Neither the **[HA] Wardrobe** row nor the preview needs them, and the log now says so as a note rather than an error.
+
 ## 1.2.0
 
 - Works with **Two Reasons - Ultimate Full-body Physics Remake** 1.0.1 and 1.0.2 by Kendoins, which runs on Crimson Desert 2.06. Hex Appeal hands each character's shape to it before physics, so the shape and the body physics both apply. Before, Hex Appeal wrote the shape itself on 2.06 and Body Physics then skipped that character. The handoff starts only once Body Physics is simulating; with the original Two Reasons Body Physics 1.0.7, which doesn't run on 2.06, shaping works as before. A character Body Physics doesn't take within 5 seconds keeps Hex Appeal's own shape write. Checked in game with **[01] VENUS** and Instant Surgery Remake, and with each of 1.0.2's Sexualized, Realistic and Exaggerated presets.
@@ -66,7 +76,7 @@
 
 - Default witch outfit pieces in the equipment picker show whose outfit they come from again, for example "White Crow's default top". Hex Appeal's witch copies take the name of the item they duplicate. 1.1.2 left these labels out.
 - If the previous log ends before Hex Appeal detects game graphics, F9 shows a dismissible Steam Overlay troubleshooting note when that overlay is loaded.
-- On a Crimson Desert build Hex Appeal does not recognise, native features wait for the background checks to pass before using game addresses.
+- On a Crimson Desert build Hex Appeal does not recognise, it uses no game addresses at all. Previously it could fall back to an older build's table internally; every feature already refused such builds.
 - The log records when Hex Appeal sees the game's swapchain or frames. GPU, display, resolution, Frame Generation settings and graphics library versions are collected when you click **F9 → Log → Save report**.
 - Character add-ons can use female player-class appearances. Separate packs add Naira, Nevra Yailar, Selvia, Rucchia and Alida. With **[01] VENUS** they get the Venus body, including Nevra Yailar's elf variant of the standard body. With **[02] Vanilla**, Naira keeps Damiane's original body as Sylvia does.
 - Naira and Rucchia each have one F9 entry. Their alternate game records share Shape and Wardrobe settings by default. Untick **Combine instances** beside her name in F9 to choose a record and edit its settings separately. While combined, a **[HA] Wardrobe** preview shows on every loaded copy of her, and Cancel returns each copy to its own previous outfit.

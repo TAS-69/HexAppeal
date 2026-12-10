@@ -6,14 +6,14 @@ Last reviewed **4 December 2026**. These versions were used for local checks.
 
 | Component | Checked version | Scope |
 | --- | --- | --- |
-| Crimson Desert | **2.06.01 / Steam 27031466**; **2.06.00 / Steam 26949954**; **2.06.00 / Epic Games Store** confirmed by a player; **2.05.01 / Steam 26776744** retained | Native layouts, actor ownership, shaping and sampled outfit operations |
-| Definitive Mod Manager | **5.5.0** with DMM Runtime **1.4.1**; **5.3.2** with Runtime **1.4.0** and **5.0.1** retained | Two body choices, ordered labels, merged appearance/registry routes and private resource mounting |
+| Crimson Desert | **10 December 2026 update / Steam 27279318** (exe build 6b196c20); **2.06.01 / Steam 27031466**; **2.06.00 / Steam 26949954**; **2.06.00 / Epic Games Store** confirmed by a player; **2.05.01 / Steam 26776744** retained | Native layouts, actor ownership, shaping and sampled outfit operations |
+| Definitive Mod Manager | **5.6.0**; **5.5.0** with DMM Runtime **1.4.1**; **5.3.2** with Runtime **1.4.0** and **5.0.1** retained | Two body choices, ordered labels, merged appearance/registry routes and private resource mounting |
 | Venus Body for Damiane | **2.6** and **2.7 Human / Elf Body** | Body format and matching skinning; Elf core session and earlier Human comparison. 2.7 differs from 2.6 only in normals and tangents; Elf 2.7 ran in game, Human 2.7 was compared offline. |
 | Instant Surgery | **0.9.6** | Checked native shaping interface and live coordinated deformation |
-| Instant Surgery Remake | **1.0.2**, **1.0.1** | Used in place of Instant Surgery. Shape, Height, Weight and HEX checked in game with [01] VENUS, with and without Two Reasons Body Physics. 1.0.2 was checked with Body Physics Remake 1.0.2. |
+| Instant Surgery Remake | **1.0.3**, **1.0.2**, **1.0.1** | Used in place of Instant Surgery. Shape, Height, Weight and HEX checked in game with [01] VENUS, with and without Two Reasons Body Physics. 1.0.2 was checked with Body Physics Remake 1.0.2, and 1.0.3 with Body Physics Remake 1.0.3 on the 10 December 2026 update. |
 | Hex's Hentai Preset | **1.3**, with **1.2** retained | External preset parsing and regional shaping; 1.3 is preferred |
 | Two Reasons Body Physics | **1.0.7** | Optional pose interface and coordinated update acknowledgement, before 2.06. 1.0.7 doesn't run on 2.06; Hex Appeal then writes shapes itself. |
-| Two Reasons Body Physics Remake | **1.0.2**, **1.0.1** | Used in place of Two Reasons Body Physics on 2.06. Shapes are handed to it before physics; checked in game with [01] VENUS and Instant Surgery Remake on Lyselia, Maegu and Woosa. 1.0.2 was checked with each of its Sexualized, Realistic and Exaggerated presets, which share one `BodyPhysics.asi`. |
+| Two Reasons Body Physics Remake | **1.0.3**, **1.0.2**, **1.0.1** | Used in place of Two Reasons Body Physics on 2.06. Shapes are handed to it before physics; checked in game with [01] VENUS and Instant Surgery Remake on Lyselia, Maegu and Woosa. 1.0.2 was checked with each of its Sexualized, Realistic and Exaggerated presets, which share one `BodyPhysics.asi`. |
 | Character Creator | **9.1.41**, **9.1.42** | Optional hook coexistence, startup, shaping, Wardrobe and base visibility |
 | Spouse Overhaul | **0.5.0**, **0.6.0**, **0.6.1** | Optional hook coexistence. Live checks on 0.6.0 covered saved Barber changes, save reloads and Combat Gear with Lyselia. With 0.6.1 its Barber catalogue loaded in play. |
 | Dusk and Dawn | **2.0.0** | Optional companions. Summoned White Crow, Maegu, Woosa and Hexe Marie keep their Shape and Wardrobe. |

@@ -12,7 +12,7 @@ Download these separately:
 | [Instant Surgery](https://www.nexusmods.com/crimsondesert/mods/3660) **or** [Instant Surgery Remake](https://www.nexusmods.com/crimsondesert/mods/4678) | Native shaping; install one, not both | 0.9.6; Remake 1.0.1, 1.0.2 |
 | [Hex's Hentai Preset](https://www.nexusmods.com/crimsondesert/mods/4234) | HEX shapes; retain its original preset file | 1.3 preferred; 1.2 also checked |
 
-[Two Reasons Body Physics](https://www.nexusmods.com/crimsondesert/mods/3636) is optional. Hex Appeal hands each shape to it before physics once the plugin is simulating. On Crimson Desert 2.06 that needs [Two Reasons - Ultimate Full-body Physics Remake](https://www.nexusmods.com/crimsondesert/mods/4679) by [Kendoins](https://www.nexusmods.com/crimsondesert/users/134425253), checked at 1.0.1 and 1.0.2 (any of its three presets); the original 1.0.7 doesn't run on 2.06. It installs as the same `BodyPhysics.asi`, so install one or the other. Shaping works without it. The game and manager used for development are Crimson Desert 2.06.01 / Steam build 27031466 and DMM 5.5.0 (2.06.00 / Steam build 26949954 and DMM 5.3.2, and 2.05.01 / Steam build 26776744 and DMM 5.0.1, were checked earlier).
+[Two Reasons Body Physics](https://www.nexusmods.com/crimsondesert/mods/3636) is optional. Hex Appeal hands each shape to it before physics once the plugin is simulating. On Crimson Desert 2.06 that needs [Two Reasons - Ultimate Full-body Physics Remake](https://www.nexusmods.com/crimsondesert/mods/4679) by [Kendoins](https://www.nexusmods.com/crimsondesert/users/134425253), checked at 1.0.1, 1.0.2 (any of its three presets) and 1.0.3; the original 1.0.7 doesn't run on 2.06. It installs as the same `BodyPhysics.asi`, so install one or the other. Shaping works without it. The game and manager used for development are Crimson Desert's 10 December 2026 update / Steam build 27279318 and DMM 5.6.0 (2.06.01 / Steam build 27031466 and DMM 5.5.0, 2.06.00 / Steam build 26949954 and DMM 5.3.2, and 2.05.01 / Steam build 26776744 and DMM 5.0.1, were checked earlier).
 
 **Weight needs no outfit mod.** Dancer outfit integration, colours, source detection and setup are excluded from this release pending permission. Any future integration will be a separate patch. Wardrobe's generic SDK remains available for other outfits.
 
@@ -20,15 +20,15 @@ Download these separately:
 
 | File | Use |
 | --- | --- |
-| **HexAppeal-1.2.0.zip** | Player package: runtime, body routing and default outfit refits |
+| **HexAppeal-1.2.1.zip** | Player package: runtime, body routing and default outfit refits |
 | **HexAppeal-Wardrobe-SDK-1.1.3.zip** | Optional asset-free SDK for outfit creators; unchanged since 1.1.3 |
-| **HexAppeal-Source-1.2.0.zip** | Optional source for the runtime and packs |
+| **HexAppeal-Source-1.2.1.zip** | Optional source for the runtime and packs |
 | **HexAppeal-1.2.0-Release-Bundle.zip** | Installer, source, SDK and the six optional character packs in `packs/` |
 
 Get the files from the [GitHub 1.2.0 release](https://github.com/TAS-69/HexAppeal/releases/tag/v1.2.0). Extract the bundle if you use it, then import the inner player ZIP and any individual [character packs](Character-add-ons.md) you want.
 
 1. Close Crimson Desert. Install DMM and either Instant Surgery or Instant Surgery Remake. Add Hex's Hentai Preset for HEX. Venus Body for Damiane is required only for the VENUS body option.
-2. Import **HexAppeal-1.2.0.zip** into DMM. If upgrading, follow the cleanup below first. Keep only the current HexAppeal.asi in DMM's library.
+2. Import **HexAppeal-1.2.1.zip** into DMM. If upgrading, follow the cleanup below first. Keep only the current HexAppeal.asi in DMM's library.
 3. Expand Hex Appeal and choose **[01] VENUS** or **[02] Vanilla**. In DMM, choosing one automatically clears the other within the same package. Enable Hex Appeal under **ASI Mods**, then mount once.
 4. Launch, load near a witch and press **F9**. Open **Settings → Dependencies & paths** if detection needs a manual location.
 
@@ -38,9 +38,9 @@ Unverified readable versions warn and remain usable when their actual checks pas
 
 ## Update or remove
 
-**Upgrading to 1.2.0:** close the game and back up `%LOCALAPPDATA%/HexAppeal/`. Delete the previous Hex Appeal package in DMM, not just disable it, then import 1.2.0. While an older Hex Appeal package stays in DMM's library, DMM can install its plugin instead of the new one. Keep your saved settings. Remove any separate top-level VENUS/Vanilla entries left by an older import, and disable old separate Bodies/Outfit Refits and external outfit resource entries. Leave separately installed third-party mods alone.
+**Upgrading to 1.2.1:** close the game and back up `%LOCALAPPDATA%/HexAppeal/`. Delete the previous Hex Appeal package in DMM, not just disable it, then import 1.2.1. While an older Hex Appeal package stays in DMM's library, DMM can install its plugin instead of the new one. Keep your saved settings. Remove any separate top-level VENUS/Vanilla entries left by an older import, and disable old separate Bodies/Outfit Refits and external outfit resource entries. Leave separately installed third-party mods alone.
 
-Select exactly one new body choice, enable its ASI and mount. Check that the mod group, selected body option and sole HexAppeal ASI show 1.2.0. DMM can add a new folder beside an older installation; do not rely on importing to remove the old version for you.
+Select exactly one new body choice, enable its ASI and mount. Check that the mod group, selected body option and sole HexAppeal ASI show 1.2.1. DMM can add a new folder beside an older installation; do not rely on importing to remove the old version for you.
 
 The earlier packaging could split the body folders and shared files during import. The corrected ZIP uses one folder with its manifest beside it, which DMM imports as a single group. Removing the old installation avoids duplicate plugins and stale selections. Your saved profiles are stored separately and do not need resetting.
 

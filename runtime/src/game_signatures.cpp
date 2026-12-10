@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <sstream>
 #include <vector>
 
@@ -48,6 +49,26 @@ constexpr Signature expandedRecordSignatures[]={
     {"ia_focus2",Method::Code,Expect::Code,false,"E8 ?? ?? ?? ?? 90 48 8B 8D D0 0D 00 00 48 8B 01 B2 01 FF 50 20 83 7D 88 00 74 3E 48 8D 45 80",5,0,0,nullptr,0xc52761},
 };
 
+// Game build 6b196c20 (the 2026-12-10 update) compiled these anew: each is tried, on any build but the checked one,
+// where the field's own signature finds nothing. Made against that build's executable on disk.
+constexpr Signature laterRequiredSignatures[]={
+    // The character table, read the way the build's code reads it for an actor's record (actor + 0x68, + 0x20, + 0x30).
+    {"characterInfo",Method::Reference,Expect::Writable,false,"48 8B 0D ?? ?? ?? ?? 48 8B 50 68 48 8B 42 20 0F B7 50 30 E8 ?? ?? ?? ?? 48 8B 0D 00",0,3,7,nullptr,0},
+    // The interaction records, by their keyed lookup (the table's index moved to + 0x58).
+    {"ia_records",Method::Reference,Expect::Writable,false,"48 8B 1D ?? ?? ?? ?? 83 7B 5C 00 0F 84 17 F8 FF FF 44",0,3,7,nullptr,0},
+    {"ia_focus1",Method::Code,Expect::Code,false,"E8 ?? ?? ?? ?? 90 48 8B 8D D0 0E 00 00 48 8B 01 B2 01 FF 50 20 83 7D 68 00 74 31 48 8D 45 60",5,0,0,nullptr,0},
+    // The skinned mesh's class, set by its constructor at + 0x28 as before (checked in game: control + 0x130 ->
+    // renderer -> table + 8 is this class, its + 0x40 the skin global, its node + 0x50 back at the table).
+    {"skinned",Method::Reference,Expect::ReadOnly,false,"48 8D 05 ?? ?? ?? ?? 48 89 41 28 48 8D 59 68 48 89 5C 24 68",0,3,7,nullptr,0},
+};
+// Classes with no RTTI on game build 6b196c20: when theirs is not found, every other required address still has to
+// be, and these are learned from the live game (learnInGame).
+constexpr const char* learnableClasses[]={"actor","control","controller","appearance","actorManager","actorContainer","playerActor"};
+bool learnable(const char* field){
+    for(const auto* name:learnableClasses)if(std::strcmp(name,field)==0)return true;
+    return false;
+}
+
 // 2.06 addresses outside the required layout. Each one that does not resolve
 // leaves only its own feature waiting (game_signatures_206.inc, from gen206.py).
 constexpr Signature expandedExtraSignatures[]={
@@ -57,6 +78,14 @@ constexpr Signature expandedExtraSignatures[]={
 constexpr Signature expandedAlternateSignatures[]={
     // 2.06.01: the Interact row builder's stack frame is 16 bytes smaller.
     {"menuDisplay",Method::Code,Expect::Code,false,"48 8B C4 48 89 58 08 44 89 40 18 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 B8 48 81 EC 10 01 00 00 C5 F8 29 70 B8 49 8B F1 45 8B E0 4C 8B F2 4C 8B F9",0,0,0,nullptr,0},
+    // 6b196c20: new frames for the row builder and the commit; the choose caller reads its rows at + 0x218; the
+    // commit's display call sets a flag at another offset; the second alternative builder's caller loops over the
+    // result before its r8b=4 call.
+    {"menuDisplay",Method::Code,Expect::Code,false,"48 8B C4 48 89 58 08 44 89 40 18 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 ?? 48 81 EC ?? ?? 00 00",0,0,0,nullptr,0},
+    {"menuCommit",Method::Code,Expect::Code,false,"48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? ?? 00 00 48 8B F1 C7 44 24 ?? 00 00 00 00",0,0,0,nullptr,0},
+    {"chooseCaller",Method::Code,Expect::Code,false,"E8 ?? ?? ?? ?? EB 2E 48 03 C0 48 8B 97 18 02 00 00",5,0,0,nullptr,0,0,"menuChoose"},
+    {"commitDisplay",Method::Code,Expect::Code,false,"48 8B CB E8 ?? ?? ?? ?? C6 83 ?? ?? 00 00 01 B2 01 48 8B CB",8,0,0,nullptr,0,0,"menuDisplay"},
+    {"ia_alt2",Method::Code,Expect::Code,false,"48 8B CB E8 ?? ?? ?? ?? 90 48 8B 4C 24 30 48 8B 01 B2 01 FF 50 20 4C 8B A5 90 06 00 00",8,0,0,nullptr,0,0,"ia_build"},
 };
 constexpr const char* recordCode[]={"mergeAppearance","copyPart","destroyRecord","copyRecord","applyAppearance"};
 
@@ -376,6 +405,72 @@ SignatureResult scanGameFile(const Image& loaded){
     return result;
 }
 
+// Game build 6b196c20 has no RTTI for the classes below, so each is read from the live game, the way F.A.P.S learns
+// them: the actor manager and its container from the manager's global; the player and the character control from the
+// manager's listed player and the control that points back at it; everyone else's class as the most common one among
+// the listed actors with such a control; the customization controller at [control + 0xb8] + 0x20 and its appearance
+// at + 0x138 likewise. Every class must be one of the game's own (a vtable in its image). Returns true once all are.
+uintptr_t livePointer(uintptr_t at){uintptr_t value=0;return at>=0x10000&&readRaw(reinterpret_cast<const unsigned char*>(at),&value,sizeof value)?value:0;}
+uint32_t liveNumber(uintptr_t at){uint32_t value=0;return at>=0x10000&&readRaw(reinterpret_cast<const unsigned char*>(at),&value,sizeof value)?value:0;}
+bool learnInGame(GameLayout& layout,std::string& learnedNow){
+    const auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    const auto own=[&](uintptr_t type){return type>=base+0x1000&&type<base+layout.imageSize;};
+    const auto note=[&](uintptr_t& slot,uintptr_t type,const char* name){
+        if(slot||!own(type))return;
+        slot=type-base;
+        learnedNow+=(learnedNow.empty()?"":", ")+std::string(name);
+    };
+    const auto manager=livePointer(base+layout.actorManagerGlobal);
+    const auto container=manager?livePointer(manager+8):0;
+    if(manager&&container&&livePointer(container+0x58)&&liveNumber(container+0x60)<=liveNumber(container+0x64)&&
+       own(livePointer(manager))&&own(livePointer(container))&&livePointer(manager)!=livePointer(container)){
+        note(layout.actorManager,livePointer(manager),"actor manager");
+        note(layout.actorContainer,livePointer(container),"actor container");
+    }
+    if(layout.actorManager&&manager&&livePointer(manager)==base+layout.actorManager){
+        const auto player=livePointer(manager+0x50);
+        const auto components=player?livePointer(player+0x68):0;
+        const auto control=components?livePointer(components+0x40):0;
+        if(control&&livePointer(control+8)==player&&livePointer(player)!=livePointer(control)){
+            note(layout.playerActor,livePointer(player),"player");
+            note(layout.control,livePointer(control),"character control");
+        }
+    }
+    if(layout.playerActor&&layout.control&&layout.actorContainer&&livePointer(container)==base+layout.actorContainer){
+        const auto entries=livePointer(container+0x58);
+        const auto count=liveNumber(container+0x60);
+        std::vector<std::pair<uintptr_t,int>> actors,controllers,appearances;
+        const auto tally=[](std::vector<std::pair<uintptr_t,int>>& list,uintptr_t type){
+            for(auto& [known,seen]:list)if(known==type){++seen;return;}
+            list.push_back({type,1});
+        };
+        for(uint32_t i=0;entries&&i<count&&i<8192;++i){
+            const auto actor=livePointer(entries+i*8u);
+            const auto components=actor?livePointer(actor+0x68):0;
+            const auto control=components?livePointer(components+0x40):0;
+            if(!control||livePointer(control)!=base+layout.control||livePointer(control+8)!=actor)continue;
+            const auto type=livePointer(actor);
+            if(type!=base+layout.playerActor&&own(type))tally(actors,type);
+            const auto customization=livePointer(livePointer(control+0xb8)+0x20);
+            if(customization&&own(livePointer(customization))){
+                tally(controllers,livePointer(customization));
+                if(const auto appearance=livePointer(customization+0x138);appearance&&own(livePointer(appearance)))
+                    tally(appearances,livePointer(appearance));
+            }
+        }
+        const auto most=[](const std::vector<std::pair<uintptr_t,int>>& list)->uintptr_t{
+            uintptr_t best=0;int seen=0;
+            for(const auto& [type,count]:list)if(count>seen){best=type;seen=count;}
+            return seen>=8?best:0;
+        };
+        note(layout.actor,most(actors),"character");
+        note(layout.controller,most(controllers),"customization controller");
+        note(layout.appearance,most(appearances),"appearance");
+    }
+    return layout.actor&&layout.control&&layout.controller&&layout.appearance&&layout.actorManager&&layout.actorContainer&&
+        layout.playerActor;
+}
+
 DWORD WINAPI resolveRunningGame(LPVOID){
     try{
         Image image;
@@ -384,20 +479,46 @@ DWORD WINAPI resolveRunningGame(LPVOID){
         }else{
             LOG("[layout] Checking game addresses by code signature for build %08X.",image.stamp);
             const auto started=std::chrono::steady_clock::now();
-            const auto result=scanGameFile(image);
+            auto result=scanGameFile(image);
+            if(!result.ok&&result.deferred){
+                // Everything else was found by signature: the classes this build has no RTTI for are read from the
+                // live game, every 2 s until the world has shown them (30 minutes at most).
+                LOG("[layout] Build %08X has no RTTI for: %s. They are learned from the live game once the world is up.",
+                    image.stamp,result.learn.c_str());
+                for(int tries=0;tries<900&&!result.ok;++tries){
+                    std::string learnedNow;
+                    try{result.ok=learnInGame(result.layout,learnedNow);}catch(...){}
+                    if(!learnedNow.empty())LOG("[layout] Learned from the live game: %s.",learnedNow.c_str());
+                    if(!result.ok)Sleep(2000);
+                }
+                if(result.ok){
+                    for(const auto* name:learnableClasses)if(result.learn.find(name)!=std::string::npos)++result.found;
+                    result.detail="all required addresses found";
+                }
+                else result.detail="the classes to learn in game (the world never showed them: "+result.learn+")";
+            }
             const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
             if(result.ok){
                 resolvedLayout=result.layout;
                 resolvedInteraction=result.interaction;
                 resolvedExpanded=result.expanded;
+                poseUploadAddress().store(result.expanded.poseUpload,std::memory_order_release);
                 signatureGameLayout().store(&resolvedLayout,std::memory_order_release);
                 LOG_OK("[layout] Found %zu of %zu game addresses by code signature in %.1f s.",result.found,result.total,seconds);
+                const bool update20261210=steamUpdate20261210(image.stamp,image.size,image.checksum);
                 if(steam20601(image.stamp,image.size,image.checksum))
                     LOG("[layout] Steam 2.06.01 was recognised by signature.");
+                else if(update20261210)
+                    LOG("[layout] Steam's 10 December 2026 update was recognised by signature.");
                 else if(result.layout.expandedRecords&&!result.checkedBuild)
                     LOG("[layout] Build %08X is not the checked Steam 2.06 executable. Its 2.06 code was recognised by signature, "
                         "so features run with the unverified game warning.",image.stamp);
-                if(!result.missing.empty())
+                // On the 10 December 2026 update two of 2.06's alternative Interact builders sit in the protector's
+                // mutated code; the [HA] Wardrobe row and the preview are routed without them.
+                const auto knownGaps="ia_alt0 (pattern not found); ia_alt3 (pattern not found)";
+                if(update20261210&&result.missing==knownGaps)
+                    LOG("[layout] Two of 2.06's alternative Interact builders aren't on this build (ia_alt0, ia_alt3); nothing needs them.");
+                else if(!result.missing.empty())
                     LOG_ERR("[layout] Some 2.06 addresses were not found: %s. Only the features that need them wait.",result.missing.c_str());
             }else{
                 LOG_ERR("[layout] Signature lookup stopped at %s. Features that need game addresses stay unavailable on this build.",result.detail.c_str());
@@ -424,8 +545,20 @@ SignatureResult resolveBySignature(const unsigned char* base){
         const auto& sig=signatureFor(stock,expanded);
         ++result.total;
         uint32_t rva=0;std::string why;
-        if(!resolver.resolve(sig,rva,why)){
+        bool resolved=resolver.resolve(sig,rva,why);
+        // A later build's form of the same code (never on the checked build).
+        if(!resolved&&!result.checkedBuild)for(const auto& later:laterRequiredSignatures){
+            if(std::strcmp(later.field,sig.field)!=0)continue;
+            std::string ignored;
+            if((resolved=resolver.resolve(later,rva,ignored)))break;
+        }
+        if(!resolved){
             if(sig.method==Method::Optional)continue;
+            // A class this build has no RTTI for is learned in game, once everything else is found.
+            if(sig.method==Method::Rtti&&learnable(sig.field)){
+                result.learn+=(result.learn.empty()?"":", ")+std::string(sig.field);
+                continue;
+            }
             result.detail=std::string(sig.field)+" ("+why+")";
             return result;
         }
@@ -458,6 +591,12 @@ SignatureResult resolveBySignature(const unsigned char* base){
     if(compared)
         if(const auto* known=findGameLayout(image.stamp,image.size,image.checksum))
             result.layout.appearance=known->appearance;
+    if(!result.learn.empty()){
+        // Everything found but these classes: the running game learns them (resolveRunningGame).
+        result.deferred=true;
+        result.detail="every address found but the classes to learn in game: "+result.learn;
+        return result;
+    }
     result.ok=true;
     result.detail="all required addresses found";
     return result;

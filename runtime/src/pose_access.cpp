@@ -5,6 +5,8 @@
 #include "character_addons.h"
 #include <Windows.h>
 #include <algorithm>
+#include <atomic>
+#include <initializer_list>
 #include <cstring>
 #include <cmath>
 #include <limits>
@@ -81,11 +83,11 @@ bool gameIdentity(void* actor,ActorIdentity& output,int (*addonLookup)(std::stri
     }
     return false;
 }
-bool partCountGuard(void* model,uint32_t* count,uintptr_t* list) {
+bool partCountGuard(void* model,uint32_t* count,uintptr_t* list,const UploadLayout& upload) {
     __try {
         const auto address=reinterpret_cast<uintptr_t>(model);
         const auto expanded=gameLayout().expandedRecords;
-        if(expanded&&*reinterpret_cast<const uint8_t*>(address+0x2bc)!=0)return false;
+        if(expanded&&*reinterpret_cast<const uint8_t*>(address+upload.modelPalette)!=0)return false;
         *count=word(address,expanded?0x198:0x78);
         *list=ptr(address,expanded?0x190:0x70);
         return *list&&*count>0&&*count<=128;
@@ -93,7 +95,7 @@ bool partCountGuard(void* model,uint32_t* count,uintptr_t* list) {
     __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 struct RawPart {uintptr_t part;uintptr_t destination;uintptr_t animation;uintptr_t boneRows;uintptr_t hashRows;uint32_t count;uint32_t hashCount;uintptr_t skeleton;};
-int rawPartGuard(void* upload,void* model,uintptr_t list,uint32_t index,RawPart* out) {
+int rawPartGuard(void* upload,void* model,uintptr_t list,uint32_t index,RawPart* out,const UploadLayout& layout) {
     __try {
         const auto part=ptr(list,index*8);if(!part)return 0;
         const auto skeletonRef=ptr(part,0xA8);if(!skeletonRef)return 0;
@@ -106,13 +108,13 @@ int rawPartGuard(void* upload,void* model,uintptr_t list,uint32_t index,RawPart*
         const auto meshDescriptorArray=ptr(ptr(record,0x20),0x30);
         const auto meshDescriptorIndex=word(record,0x30);
         if(!meshDescriptorArray||meshDescriptorIndex>0x1000000)return -1;
-        const auto meshDescriptor=meshDescriptorArray+size_t(meshDescriptorIndex)*0x80;
+        const auto meshDescriptor=meshDescriptorArray+size_t(meshDescriptorIndex)*layout.meshRecord;
         record=ptr(ptr(part,0xB8),0xC0);record=ptr(record,0);
         const auto partDescriptorArray=ptr(ptr(record,0x20),0x30);
         const auto partDescriptorIndex=word(record,0x30);
         if(!partDescriptorArray||partDescriptorIndex>0x1000000)return -1;
-        const auto partDescriptor=partDescriptorArray+size_t(partDescriptorIndex)*0x7C;
-        const auto stream=ptr(reinterpret_cast<uintptr_t>(upload),0x3E8);
+        const auto partDescriptor=partDescriptorArray+size_t(partDescriptorIndex)*layout.partRecord;
+        const auto stream=ptr(reinterpret_cast<uintptr_t>(upload),layout.uploadStream);
         if(!stream||word(stream,0x10)!=64)return -1;
         const auto bufferIndex=(word(meshDescriptor,0x10)>>20)&15;
         const auto streamArray=ptr(stream,0x28);
@@ -177,10 +179,11 @@ bool readContextWitchIdentity(HMODULE surgery,void* context,ActorIdentity& outpu
 }
 bool capturePoseParts(void* upload,void* model,std::vector<PosePart>& output,std::string& error) {
     uint32_t count=0;uintptr_t list=0;
-    if(!partCountGuard(model,&count,&list)){error="The actor's render-part list is unavailable.";return false;}
+    const auto uploadReads=uploadLayout();
+    if(!partCountGuard(model,&count,&list,uploadReads)){error="The actor's render-part list is unavailable.";return false;}
     std::vector<PosePart> next;
     for(uint32_t i=0;i<count;++i) {
-        RawPart raw{};const auto result=rawPartGuard(upload,model,list,i,&raw);
+        RawPart raw{};const auto result=rawPartGuard(upload,model,list,i,&raw,uploadReads);
         if(result==0)continue;
         if(result<0){error="An outfit or body part has an unsupported pose layout.";return false;}
         PosePart part;part.part=raw.part;part.skeleton=raw.skeleton;part.renderParts.push_back(raw.part);part.destination=reinterpret_cast<PoseMatrix*>(raw.destination);
@@ -224,4 +227,33 @@ bool capturePhysicsSource(void* skeleton,const PoseMatrix* source,uint32_t count
     for(const auto& matrix:nextPose)for(float value:matrix)if(!std::isfinite(value))return false;
     bones=std::move(nextBones);pose=std::move(nextPose);return true;
 }
+UploadLayout uploadLayout(){
+    static std::atomic<bool> read{false};
+    static UploadLayout found;
+    if(read.load(std::memory_order_acquire))return found;
+    const auto upload=poseUploadAddress().load(std::memory_order_acquire);
+    if(!upload)return UploadLayout{};
+    // movsx esi,byte [rdx+palette]; mov r10,[r13+stream]; imul edx,[r8+30h],meshRecord; imul ecx,[r9+30h],partRecord.
+    unsigned char code[0x100]{};
+    const auto* start=reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr))+upload;
+    UploadLayout layout;
+    if(copyGuard(code,start,sizeof code)){
+        const auto value=[&](std::initializer_list<unsigned char> head,size_t width,uint32_t& slot){
+            for(size_t i=0;i+head.size()+width<=sizeof code;++i){
+                if(std::memcmp(code+i,head.begin(),head.size())!=0)continue;
+                uint32_t v=0;std::memcpy(&v,code+i+head.size(),width);
+                if(v&&v<0x1000)slot=v;
+                return;
+            }
+        };
+        value({0x0f,0xbe,0xb2},4,layout.modelPalette);
+        value({0x4d,0x8b,0x95},4,layout.uploadStream);
+        value({0x41,0x69,0x50,0x30},4,layout.meshRecord);
+        value({0x41,0x6b,0x49,0x30},1,layout.partRecord);
+    }
+    found=layout;
+    read.store(true,std::memory_order_release);
+    return found;
+}
+
 }

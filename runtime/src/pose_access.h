@@ -5,6 +5,12 @@
 #include <string_view>
 #include <vector>
 namespace hex {
+// Where the game's animation upload reads a model's parts: the model's palette index, the upload's matrix stream,
+// and the sizes of a mesh record and of a part's skinning record. Game build 6b196c20 moved the first two and grew
+// the mesh record, so they are read out of the upload's own first instructions once its address is known (as
+// F.A.P.S does); until then, and where the code differs, 2.06's values.
+struct UploadLayout{uint32_t modelPalette=0x2bc,uploadStream=0x3e8,meshRecord=0x80,partRecord=0x7c;};
+UploadLayout uploadLayout();
 struct ActorIdentity {int witch=-1;uint32_t recordKey=0;char name[96]{};uintptr_t actor=0;};
 struct PosePart {
     uintptr_t part=0;

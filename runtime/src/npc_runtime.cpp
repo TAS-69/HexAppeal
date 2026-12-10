@@ -498,11 +498,11 @@ void skipOwnedUpdate(void* upload,void* model,void* actor) {
 }
 using GameUpload=void(*)(void*,void*);
 GameUpload originalGameUpload=nullptr;
-void* readUploadActor(void* model){
+void* readUploadActorGuard(void* model,uint32_t palette){
     __try{
         const auto at=[](uintptr_t address,uintptr_t offset){return address?*reinterpret_cast<const uintptr_t*>(address+offset):0;};
         const auto address=reinterpret_cast<uintptr_t>(model);
-        if(!address||*reinterpret_cast<const uint8_t*>(address+0x2bc)!=0)return nullptr;
+        if(!address||*reinterpret_cast<const uint8_t*>(address+palette)!=0)return nullptr;
         const auto link=at(address,0x18),owner=at(link,8);
         if(!link||!owner||at(owner,8)!=link||at(owner,0x1d8)!=address)return nullptr;
         const auto scene=at(owner,0x40),component=at(scene,0x180);
@@ -514,6 +514,8 @@ void* readUploadActor(void* model){
         return isWardrobeNpc(actor,game)?reinterpret_cast<void*>(actor):nullptr;
     }__except(EXCEPTION_EXECUTE_HANDLER){return nullptr;}
 }
+// The model's palette index sits where the upload's own code reads it (uploadLayout).
+void* readUploadActor(void* model){return readUploadActorGuard(model,uploadLayout().modelPalette);}
 void updateGameUpload(void* upload,void* model){
     originalGameUpload(upload,model);
     auto& s=state();

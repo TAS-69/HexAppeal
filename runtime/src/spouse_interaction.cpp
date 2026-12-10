@@ -18,8 +18,11 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <utility>
+#include <set>
 
 extern "C" {
 void* HexWardrobeHudOriginal=nullptr;
@@ -392,10 +395,25 @@ MenuRows menuRows(void* menu,uint8_t group){
     const auto* rows=*reinterpret_cast<const unsigned char* const*>(list);
     return rows&&count<=64?MenuRows{rows,count}:MenuRows{};
 }
+void noteInteractRows(const MenuRows& rows){
+    static std::atomic<bool> told{false};
+    if(told.exchange(true))return;
+    char keys[256]{};size_t used=0;
+    __try{
+        const auto table=recordTable();
+        for(uint8_t i=0;i<rows.count&&i<12&&used+16<sizeof keys;++i){
+            const auto* entry=rows.entry(i);
+            const auto key=entry?recordKey(recordAt(table,entry->index)):0;
+            used+=std::snprintf(keys+used,sizeof keys-used,"%s%u",i?",":"",key);
+        }
+    }__except(EXCEPTION_EXECUTE_HANDLER){std::snprintf(keys+used,sizeof keys-used,"%s","(unreadable)");}
+    LOG("[HA] Wardrobe sees %u native Interact rows; their records: %s.",rows.count,keys);
+}
 uint8_t choosePreviewInteract(void* menu,uint8_t option){
     __try{
         if(static_cast<const unsigned char*>(menu)[previewLayout().group]!=0)return option;
         const auto rows=menuRows(menu,0);
+        noteInteractRows(rows);
         const auto* selected=rows.entry(option);
         if(!selected||selected->parent!=noRecord)return option;
         const auto table=recordTable();
@@ -598,13 +616,53 @@ void commitInteractionMenu(void* menu){
     }
 }
 
+int witchOfBuild(void* context){
+    __try{
+        if(!context)return -1;
+        const auto actor=*reinterpret_cast<void**>(static_cast<unsigned char*>(context)+8);
+        ActorIdentity identity{};
+        return wardrobeIdentity(actor,identity)?identity.witch:-1;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return -1;}
+}
+bool buildListGuard(const Entries* output,uint32_t& size,bool& interact){
+    __try{
+        if(!validEntries(output))return false;
+        size=output->size;
+        interact=outerInteract(recordTable(),output)!=nullptr;
+        return true;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+// Names each builder call site the first time it gets the [HA] Wardrobe row, so a build that routes the visible menu
+// through a new site shows it in the log.
+void noteRowAdded(uintptr_t caller,bool known,void* context,uint32_t before,const Entries* output){
+    static std::mutex noteMutex;
+    static std::set<uintptr_t> noted;
+    uint32_t size=0;bool interact=false;
+    if(!buildListGuard(output,size,interact)||size<=before)return;
+    const int witch=witchOfBuild(context);
+    {
+        std::lock_guard<std::mutex> lock(noteMutex);
+        if(noted.size()>=32||!noted.insert(caller).second)return;
+    }
+    LOG("[HA] Wardrobe row added for witch=%d to a list built at 0x%llx (%s call site).",witch,
+        static_cast<unsigned long long>(caller),known?"known":"unlisted");
+}
 uintptr_t buildInteraction(void* context,bool cached,bool alternate,Entries* output){
     const auto caller=reinterpret_cast<uintptr_t>(_ReturnAddress())-base;
     const auto value=originalBuild(context,cached,alternate,output);
     const bool gameThread=frameThreadId()==GetCurrentThreadId();
     const auto* resolved=gameLayout().expandedRecords?signatureInteraction():nullptr;
-    if(cached&&(gameThread||follows(caller,layout->focusLists)||
-        (resolved&&follows(caller,resolved->alternateFocusLists))))appendWardrobe(context,output);
+    const bool known=gameThread||follows(caller,layout->focusLists)||(resolved&&follows(caller,resolved->alternateFocusLists));
+    // Game build 6b196c20 moved some of the builder's callers into the protector's mutated code, where their call sites
+    // can't be found. With such gaps, every cached list is offered: appendWardrobe adds the row only to a witch's list
+    // that holds the outer Interact entry, and never to her own cached list.
+    const bool gaps=resolved&&std::find(std::begin(resolved->alternateFocusLists),std::end(resolved->alternateFocusLists),
+        uintptr_t(0))!=std::end(resolved->alternateFocusLists);
+    if(cached&&(known||gaps)){
+        uint32_t before=0;bool unused=false;buildListGuard(output,before,unused);
+        appendWardrobe(context,output);
+        noteRowAdded(caller,known,context,before,output);
+    }
     return value;
 }
 uintptr_t evaluateInteraction(void* context,void* target,const Entry* entry,uint8_t mode,void* result){
@@ -617,6 +675,27 @@ uintptr_t selectInteraction(void* context,uint32_t* result,void* target,const En
     return originalSelect(context,result,target,entry,arg5,arg6);
 }
 
+// Game build 6b196c20 moved the Interact menu's fields 8 bytes on and grew its rows from 0x78 to 0x80 bytes. The code
+// at the choose call site reads the group lists, the selected row, the row size and the open group, so those are taken
+// from there: jmp; add rax,rax; mov rdx,[rdi+groups]; movzx ecx,byte [rdi+selected]; cmp ecx,[rdx+rax*8+8]; jae;
+// shl rcx,rowShift; mov rax,[rdx+rax*8]; cmp [rcx+rax+68h],rbx; jne; movzx edx,byte [rdi+group]. The target handle and
+// root state sit 0x1c and 0x20 past the selection and the cursor 0x30 before the group lists, on 2.06 and on this build.
+bool readPreviewLayout(uintptr_t chooseCaller,PreviewLayout& layout){
+    static const unsigned char shape[]{0xeb,0x2e,0x48,0x03,0xc0,0x48,0x8b,0x97,0,0,0,0,0x0f,0xb6,0x8f,0,0,0,0,0x3b,0x4c,0xc2,0x08,
+        0x0f,0x83,0,0,0,0,0x48,0xc1,0xe1,0,0x48,0x8b,0x04,0xc2,0x48,0x39,0x5c,0x01,0x68,0x0f,0x85,0,0,0,0,0x0f,0xb6,0x97,0,0,0,0};
+    static const unsigned char wild[]{8,9,10,11,15,16,17,18,25,26,27,28,32,44,45,46,47,51,52,53,54};
+    unsigned char code[sizeof shape]{};
+    if(!chooseCaller||!creation::Read(reinterpret_cast<const void*>(base+chooseCaller),code,sizeof code))return false;
+    for(size_t i=0;i<sizeof shape;++i)
+        if(code[i]!=shape[i]&&std::find(std::begin(wild),std::end(wild),static_cast<unsigned char>(i))==std::end(wild))return false;
+    uint32_t groups=0,selected=0,group=0;
+    std::memcpy(&groups,code+8,4);std::memcpy(&selected,code+15,4);std::memcpy(&group,code+51,4);
+    const auto shift=code[32];
+    if(group!=selected+2||groups<0x40||groups>=selected||selected>0x1000||shift<6||shift>8)return false;
+    layout.groups=groups;layout.rowSize=size_t(1)<<shift;layout.selected=selected;layout.group=group;
+    layout.handle=selected+0x1c;layout.rootState=selected+0x20;layout.cursor=groups-0x30;
+    return true;
+}
 template<class T> T gameFunction(HMODULE game,uintptr_t offset){
     const auto* address=reinterpret_cast<const void*>(base+offset);
     return executablePluginFunction(game,address)?reinterpret_cast<T>(base+offset):nullptr;
@@ -645,6 +724,15 @@ bool installPreviewInteraction(HMODULE game){
         expandedPreview.chooseCaller=found->chooseCaller;expandedPreview.closeEvent=found->closeEvent;
         expandedPreview.cursorClass=found->cursorClass;expandedPreview.commitDisplay=found->commitDisplay;
         expandedPreview.close=found->menuClose;
+        if(readPreviewLayout(found->chooseCaller,expandedPreview)){
+            static bool told=false;
+            if(!told){
+                told=true;
+                LOG("[HA] Wardrobe reads the Interact menu from the game's code: group lists +0x%zx, rows of 0x%zx bytes, "
+                    "selection +0x%zx, open group +0x%zx.",expandedPreview.groups,expandedPreview.rowSize,expandedPreview.selected,
+                    expandedPreview.group);
+            }
+        }
     }
     const unsigned char chooseHead[]{0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x6c,0x24,0x10,0x48,0x89,0x74,0x24,0x18};
     const unsigned char commitHead[]{0x48,0x89,0x4c,0x24,0x08,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56};
@@ -663,6 +751,8 @@ bool installPreviewInteraction(HMODULE game){
     const unsigned char expandedChooseHead[]{0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x81,0xec,0x90};
     const unsigned char expandedChooseTail[]{0x00,0x00,0x48,0x8b,0xf9,0x48,0x8b,0x05};
     const unsigned char expandedCommitTail[]{0x57,0x48,0x8d,0x6c,0x24,0xe8,0x48,0x81,0xec,0x18,0x01,0x00,0x00,0x48,0x8b};
+    // Game build 6b196c20: the same commit with a frame 0x10 bytes larger.
+    const unsigned char expandedCommitTail6b19[]{0x57,0x48,0x8d,0x6c,0x24,0xd8,0x48,0x81,0xec,0x28,0x01,0x00,0x00,0x48,0x8b};
     const unsigned char expandedRefreshHead[]{0x48,0x89,0x5c,0x24,0x10,0x55,0x56,0x57,0x41,0x56,0x41,0x57,0x48,0x83,0xec};
     const unsigned char expandedRefreshTail[]{0x45,0x0f,0xb6,0xf0,0x48,0x8b,0xf2,0x48,0x8b,0xf9,0x48,0x8b,0x05};
     const unsigned char expandedDisplayHead[]{0x48,0x8b,0xc4,0x48,0x89,0x58,0x08,0x44,0x89,0x40,0x18,0x55,0x56,0x57,0x41};
@@ -709,7 +799,8 @@ bool installPreviewInteraction(HMODULE game){
     const auto at=[&](uintptr_t offset){return reinterpret_cast<void*>(base+offset);};
     const auto hooks=expanded?std::array<PreviewHook,4>{{
         {found->menuChoose,checkedHead(game,at(found->menuChoose),expandedChooseHead,expandedChooseTail),reinterpret_cast<void*>(chooseInteractionMenu),reinterpret_cast<void**>(&originalMenuChoose)},
-        {found->menuCommit,checkedHead(game,at(found->menuCommit),commitHead,expandedCommitTail),reinterpret_cast<void*>(commitInteractionMenu),reinterpret_cast<void**>(&originalMenuCommit)},
+        {found->menuCommit,checkedHead(game,at(found->menuCommit),commitHead,expandedCommitTail)||
+            checkedHead(game,at(found->menuCommit),commitHead,expandedCommitTail6b19),reinterpret_cast<void*>(commitInteractionMenu),reinterpret_cast<void**>(&originalMenuCommit)},
         {found->menuDisplay,checkedHead(game,at(found->menuDisplay),expandedDisplayHead,expandedDisplayTail)||
             checkedHead(game,at(found->menuDisplay),expandedDisplayHead,expandedDisplayTail20601),reinterpret_cast<void*>(buildInteractionMenuRows),reinterpret_cast<void**>(&originalBuildMenuRows)},
         {found->menuRefresh,checkedHead(game,at(found->menuRefresh),expandedRefreshHead,expandedRefreshTail),reinterpret_cast<void*>(refreshInteractionMenuRows206),reinterpret_cast<void**>(&originalRefreshMenuRows206)}}}:
@@ -718,7 +809,12 @@ bool installPreviewInteraction(HMODULE game){
         {0x12a7d10,checkedHead(game,at(0x12a7d10),commitHead,commitTail),reinterpret_cast<void*>(commitInteractionMenu),reinterpret_cast<void**>(&originalMenuCommit)},
         {0x129fdd0,checkedHead(game,at(0x129fdd0),displayHead,displayTail),reinterpret_cast<void*>(buildInteractionMenuRows),reinterpret_cast<void**>(&originalBuildMenuRows)},
         {0x129f2e0,checkedHead(game,at(0x129f2e0),refreshHead,refreshTail),reinterpret_cast<void*>(refreshInteractionMenuRows),reinterpret_cast<void**>(&originalRefreshMenuRows)}}};
-    for(const auto& hook:hooks)if(!hook.checked)return false;
+    static const char* const hookNames[]{"choose","commit","display","refresh"};
+    for(size_t i=0;i<hooks.size();++i)if(!hooks[i].checked){
+        static bool told=false;
+        if(!told){told=true;LOG("[HA] Wardrobe's native Interact preview waits: the menu's %s function differs from the checked code.",hookNames[i]);}
+        return false;
+    }
     size_t installed=0;
     bool queued=true;
     for(const auto& hook:hooks){

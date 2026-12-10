@@ -48,6 +48,9 @@ inline const GameLayout*& testGameLayout(){static const GameLayout* layout=nullp
 // lookup (game_signatures.cpp). Its layout is published here once found.
 inline std::atomic<const GameLayout*>& signatureGameLayout(){static std::atomic<const GameLayout*> layout{nullptr};return layout;}
 // False while signature lookup runs; background workers wait for it.
+// The animation upload's RVA once signature lookup found it (0 until then): pose_access.cpp reads from its code
+// where a model's parts are (uploadLayout).
+inline std::atomic<uintptr_t>& poseUploadAddress(){static std::atomic<uintptr_t> address{0};return address;}
 inline std::atomic<bool>& gameLayoutSettled(){static std::atomic<bool> settled{true};return settled;}
 // [Development] ForceSignatureLayout=1: ignore the table to test the lookup on a known build.
 inline std::atomic<bool>& ignoreGameLayoutTable(){static std::atomic<bool> ignore{false};return ignore;}
@@ -85,11 +88,17 @@ inline const GameLayout& gameLayout(){
 inline bool checkedGameDigest(std::string_view digest){
     for(const auto& layout:layouts)if(digest==layout.digest)return true;
     return digest=="ea2d84d947521332b002359818960ffd97765f37b447503d8a1efad4040269c8"||  // Steam 2.06.00
-        digest=="08d72c2b1a7c938c50ff17b328b7f6719ccf84cefd58c67ae8d0e68676a4f954";          // Steam 2.06.01
+        digest=="08d72c2b1a7c938c50ff17b328b7f6719ccf84cefd58c67ae8d0e68676a4f954"||         // Steam 2.06.01
+        digest=="9a3c2ea9edebd115a3bbeb5691d335d47c82fb864f604b0ed93129cf2b3acfe3";          // Steam, 10 December 2026 update
 }
 // Steam 2.06.01 is found by code signature and was checked in game.
 inline constexpr bool steam20601(uint32_t stamp,uint32_t imageSize,uint32_t checksum){
     return stamp==0x6b0d18e9&&imageSize==0x142f3000&&checksum==0x13def4e8;
+}
+// Steam's 10 December 2026 update (build 6b196c20) is found by code signature plus classes learned in game, and was
+// checked in game with 1.2.1.
+inline constexpr bool steamUpdate20261210(uint32_t stamp,uint32_t imageSize,uint32_t checksum){
+    return stamp==0x6b196c20&&imageSize==0x13ba7000&&checksum==0x136a3117;
 }
 
 // These accessors are used inside callers' guarded reads. Both formats store
