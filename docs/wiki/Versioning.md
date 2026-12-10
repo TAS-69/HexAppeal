@@ -31,7 +31,7 @@
 
 Each release is one player download, `HexAppeal-<version>.zip`, containing the runtime, both body choices and the default outfit refits. The optional **Source** and **Wardrobe SDK** downloads were published with 1.0.0 to 1.0.4 and again with 1.1.2 and 1.1.3. 1.1.4 to 1.2.0 update the Source and keep the 1.1.3 SDK. The 1.1.3 to 1.2.0 releases also have a bundle with the player ZIP, Source, Wardrobe SDK and six [character packs](Character-add-ons.md).
 
-Superseded downloads stay under Old files on Nexus. Checksums and the verification records ([1.2.0](../VERIFICATION-1.2.0.md), [1.1.9](../VERIFICATION-1.1.9.md), [1.1.8](../VERIFICATION-1.1.8.md), [1.1.7](../VERIFICATION-1.1.7.md), [1.1.6](../VERIFICATION-1.1.6.md), [1.1.5](../VERIFICATION-1.1.5.md), [1.1.4](../VERIFICATION-1.1.4.md), [1.1.3](../VERIFICATION-1.1.3.md), [1.1.2](../VERIFICATION-1.1.2.md), [1.0.2](../VERIFICATION-1.0.2.md), [1.0.1](../VERIFICATION-1.0.1.md), [1.0.0](../VERIFICATION-1.0.0.md)) identify the exact files.
+Superseded downloads stay under Old files on Nexus. Checksums and the verification records ([1.2.1](../VERIFICATION-1.2.1.md), [1.2.0](../VERIFICATION-1.2.0.md), [1.1.9](../VERIFICATION-1.1.9.md), [1.1.8](../VERIFICATION-1.1.8.md), [1.1.7](../VERIFICATION-1.1.7.md), [1.1.6](../VERIFICATION-1.1.6.md), [1.1.5](../VERIFICATION-1.1.5.md), [1.1.4](../VERIFICATION-1.1.4.md), [1.1.3](../VERIFICATION-1.1.3.md), [1.1.2](../VERIFICATION-1.1.2.md), [1.0.2](../VERIFICATION-1.0.2.md), [1.0.1](../VERIFICATION-1.0.1.md), [1.0.0](../VERIFICATION-1.0.0.md)) identify the exact files.
 
 ## How versions are numbered
 

@@ -23,9 +23,9 @@ Download these separately:
 | **HexAppeal-1.2.1.zip** | Player package: runtime, body routing and default outfit refits |
 | **HexAppeal-Wardrobe-SDK-1.1.3.zip** | Optional asset-free SDK for outfit creators; unchanged since 1.1.3 |
 | **HexAppeal-Source-1.2.1.zip** | Optional source for the runtime and packs |
-| **HexAppeal-1.2.0-Release-Bundle.zip** | Installer, source, SDK and the six optional character packs in `packs/` |
+| **HexAppeal-1.2.1-Release-Bundle.zip** | Installer, source, SDK and the six optional character packs in `packs/` |
 
-Get the files from the [GitHub 1.2.0 release](https://github.com/TAS-69/HexAppeal/releases/tag/v1.2.0). Extract the bundle if you use it, then import the inner player ZIP and any individual [character packs](Character-add-ons.md) you want.
+Get the files from the [GitHub 1.2.1 release](https://github.com/TAS-69/HexAppeal/releases/tag/v1.2.1). Extract the bundle if you use it, then import the inner player ZIP and any individual [character packs](Character-add-ons.md) you want.
 
 1. Close Crimson Desert. Install DMM and either Instant Surgery or Instant Surgery Remake. Add Hex's Hentai Preset for HEX. Venus Body for Damiane is required only for the VENUS body option.
 2. Import **HexAppeal-1.2.1.zip** into DMM. If upgrading, follow the cleanup below first. Keep only the current HexAppeal.asi in DMM's library.
