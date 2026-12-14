@@ -219,7 +219,7 @@ uint16_t wardrobeIndex(uintptr_t table,uint8_t mode){
         }
     }
     if(count&&!reportedMissingRecord.exchange(true))
-        LOG("[HA] Wardrobe action unavailable. Check the mounted Hex Appeal body option. The F9 editor is available.");
+        LOG("[HA] Wardrobe isn't in the game's interaction table. DMM adds it when it mounts a Hex Appeal body option: update DMM, keep one option on, mount again and restart. The F9 editor is available.");
     return noRecord;
 }
 bool validEntries(const Entries* entries){
@@ -813,8 +813,10 @@ bool installPreviewInteraction(HMODULE game){
     for(size_t i=0;i<hooks.size();++i)if(!hooks[i].checked){
         static bool told=false;
         if(!told){told=true;LOG("[HA] Wardrobe's native Interact preview waits: the menu's %s function differs from the checked code.",hookNames[i]);}
+        setGameFeatureMissing("the [HA] Wardrobe preview",std::string("the menu's ")+hookNames[i]+" code differs");
         return false;
     }
+    setGameFeatureMissing("the [HA] Wardrobe preview",{});
     size_t installed=0;
     bool queued=true;
     for(const auto& hook:hooks){
@@ -834,7 +836,7 @@ bool installPreviewInteraction(HMODULE game){
     return false;
 }
 bool installInteraction(){
-    const auto config=Runtime::get().folder/L"HexAppeal.ini";
+    const auto config=Runtime::get().iniFile();
     nativePreviewHold=GetPrivateProfileIntW(L"Wardrobe",L"HoldCharacterDuringPreview",1,config.c_str())!=0;
     layout=checkedInteractionLayout();
     if(!layout)return false;
@@ -899,15 +901,44 @@ bool interactionTableLoaded(){
         return count&&count<=noRecord&&databaseRecordStorage(table)!=0;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
+// Whether DMM's two [HA] Wardrobe records are absent from a table that is there in full. A row the game hasn't decoded
+// yet is null and could be one of them, so nothing is said until there are none.
+enum class WardrobeRecords{Unknown,Present,Missing};
+WardrobeRecords findWardrobeRecords(uint32_t& rows,uint32_t& undecoded){
+    rows=undecoded=0;
+    __try{
+        const auto table=recordTable();rows=recordCount(table);
+        if(!rows||rows>noRecord)return WardrobeRecords::Unknown;
+        bool found=false;
+        for(uint32_t i=0;i<rows;++i){
+            const auto row=recordAt(table,static_cast<uint16_t>(i));
+            if(!row)++undecoded;
+            else if(wardrobeAction(row))found=true;
+        }
+        return found?WardrobeRecords::Present:undecoded?WardrobeRecords::Unknown:WardrobeRecords::Missing;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return WardrobeRecords::Unknown;}
+}
+void checkWardrobeRecords(){
+    static bool present=false;static WardrobeRecords last=WardrobeRecords::Unknown;static bool noted=false;
+    if(present||!layout)return;
+    uint32_t rows=0,undecoded=0;
+    const auto state=findWardrobeRecords(rows,undecoded);
+    Runtime::get().wardrobeOptionMissing=state==WardrobeRecords::Missing;
+    if(!noted||state!=last)
+        LOG("[HA] Wardrobe records: %s (%u interaction rows, %u not loaded yet).",state==WardrobeRecords::Present?"present":
+            state==WardrobeRecords::Missing?"missing. DMM adds them when it mounts a Hex Appeal body option":"not seen yet",rows,undecoded);
+    noted=true;last=state;present=state==WardrobeRecords::Present;
+}
 }
 void initializeWardrobeInteraction(){
-    static const bool enabled=GetPrivateProfileIntW(L"Wardrobe",L"EnableInteraction",1,(Runtime::get().folder/L"HexAppeal.ini").c_str())!=0;
+    static const bool enabled=GetPrivateProfileIntW(L"Wardrobe",L"EnableInteraction",1,Runtime::get().iniFile().c_str())!=0;
     static bool focusReady=false,previewReady=false;
     static uint64_t nextCheck=0;
     const auto now=GetTickCount64();
-    if(previewReady||now<nextCheck)return;
+    if(now<nextCheck)return;
     const bool first=nextCheck==0;
     nextCheck=now+2000;
+    if(previewReady){checkWardrobeRecords();return;}
     if(!enabled){
         if(first)LOG("Native [HA] Wardrobe is disabled in HexAppeal.ini. The F9 editor remains available.");
         return;
@@ -917,6 +948,7 @@ void initializeWardrobeInteraction(){
         return;
     }
     if(!focusReady)focusReady=installInteraction();
+    checkWardrobeRecords();
     if(focusReady)previewReady=installPreviewInteraction(GetModuleHandleW(nullptr));
     if(first&&!previewReady)LOG("[HA] Wardrobe will retry the native interaction route. The F9 editor is available.");
 }

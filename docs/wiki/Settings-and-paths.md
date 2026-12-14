@@ -21,6 +21,8 @@ Use a manual file/folder path when detection misses a dependency. Clear that fie
 | Status | What happens |
 | --- | --- |
 | Checked reference | Feature available when its live interface is ready |
+| **Compatible**: an unlisted version that passed Hex Appeal's live checks | Feature available, no warning |
+| **Checking**: Hex Appeal is still learning or checking this game version | Features start once it's done, usually while the world loads |
 | Readable, unverified version | Amber warning and hoverable **!**; usage remains allowed |
 | Missing install, wrong or unreadable path | Affected feature disabled; correct the path/install |
 | Actual native interface failure | Operation rejected with an error; other usable controls remain available |
@@ -42,6 +44,8 @@ These settings apply to the [Venus refit](Wardrobe.md) on the Wardrobe tab.
 - **Defaults** restores these values. **Refit all again with these settings** redoes every refit in Hex Appeal - Venus Fits (local) with the current values; pieces that no longer need a refit go back to their original. Remount in DMM and restart afterwards.
 
 ## Saved files
+
+`HexAppeal.ini` sits beside the plugin. From 1.2.2, if there is none there, the one in the game's `bin64` is used.
 
 User preferences and logs live in `%LOCALAPPDATA%/HexAppeal/`. `profiles.ini` stores shape choices, `wardrobe.ini` stores outfit/provider preferences, `interface.ini` stores panel preferences, and `paths.ini` stores overrides. `CharacterAddons.ini` stores pack and add-on Shape preferences. `CharacterWardrobe/` stores add-on outfits. `refit.ini` stores the outfit refit settings, and the `Refit` folder records which refits were made and with which settings. Back up the folder before troubleshooting resets. Do not share it publicly without checking paths and logs first.
 

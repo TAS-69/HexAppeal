@@ -1,5 +1,21 @@
 # Changes
 
+## 1.2.2
+
+- Works with Crimson Desert **2.07.01** (11 December 2026), checked in game on Steam with [01] VENUS.
+- **Epic Games Store:** 1.2.1 stopped at `characterInfo` there and left every feature off, because two of its code signatures contained bytes only Steam's copy of the game has. My mistake, and fixed: both are replaced, and a test now refuses any signature like that. **Not checked on the Epic Games Store**, as I don't have that copy of the game.
+- **Hexe Marie and add-on characters get their VENUS body again** with **DMM 5.6** and newer, and **Match Damiane's VENUS skin** works again. DMM 5.6 changed the part Hex Appeal uses for both, so they had been off since 10 December. Hex Appeal now finds that part by its code, so a later DMM version shouldn't break it the same way.
+- Hex Appeal learns a new game version more reliably. It no longer needs Kliff in the game's main player slot or eight similar characters nearby, checks what it learns on people who are really drawn, and keeps trying for as long as you play instead of giving up after 30 minutes. Until it's done, the Shape and Wardrobe tabs say so instead of asking for files you already have. If it takes unusually long, they say what is still missing.
+- If the **[HA] Wardrobe** option isn't in the game's Interact data, the Wardrobe tab, the log and **Save report** now say so and how to fix it: update DMM, keep one Hex Appeal body option on, mount again and restart. I haven't seen that notice in game, as the option is in place here.
+- Changing an outfit while **Hide outfit** is on no longer leaves some of the new clothes invisible once you turn it off.
+- Clothes you try on in the **[HA] Wardrobe** editor show even with **Hide outfit** on, and the outfit status says when **Hide outfit** is what's hiding them.
+- Small game updates no longer show "has not been verified". If Hex Appeal finds and checks every game address it needs, the game shows as **Compatible**. If something is missing, the panel names it and the feature that goes without. Newer versions of **Character Creator** and **Spouse Overhaul** lose the warning the same way, once the outfit and underwear checks pass with them loaded.
+- Plugins can be kept in a folder of their own, such as `bin64/plugins`. Hex Appeal finds the game, DMM's files, Instant Surgery and Two Reasons from there, and uses the `HexAppeal.ini` in `bin64` if there is none beside it. **Not checked in game.**
+- If two copies of an add-on character are loaded with **Hide outfit** on and you open the editor on the second, the first gets her clothes back.
+- The Interact preview's hold is now checked on a witch who is walking about: she stops for the editor and walks on when you close it.
+- Three seconds after an outfit goes on, the log lists which of its parts are shown, hidden by Hex Appeal, switched off by something else, or missing a model. If an outfit is on but you can't see it, that line in **Save report** says why.
+- The Wardrobe SDK has the same API as 1.1.3, with its guides brought up to date.
+
 ## 1.2.1
 
 - Works with Crimson Desert's **2026-12-10 update** (Steam, game build 6b196c20). That build drops the class names Hex Appeal used to find characters, so Hex Appeal now learns them from the running game once you're in the world, usually within a minute or two of loading in. The log lists each one as it's learned. Checked in game on Elowen and Lyselia, playing as Damiane and as Kliff, with Kendoins' updated **Instant Surgery Remake 1.0.3** and **Two Reasons Remake 1.0.3**, and DMM 5.6.0: Shape, Weight, the HEX preset, saved outfits, outfit switching, **Hide outfit**, base underwear and the **[HA] Wardrobe** Interact row.

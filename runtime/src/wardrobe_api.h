@@ -26,7 +26,7 @@ std::vector<WardrobeItemControl> wardrobeItemControls(const OutfitSlots& slots,c
 WardrobeItemLook resolveWardrobeItems(const OutfitSlots& slots,const WardrobeItemOptions& options,bool outfitHidden,bool underwearHidden);
 bool initializeWardrobeAPI(const std::filesystem::path& settings,std::string& error);
 std::vector<WardrobeProviderOutfit> wardrobeProviderOutfits();
-bool resolveWardrobeProvider(const std::string& id,int witch,WardrobeProviderOutfit& output,std::string& error);
+bool resolveWardrobeProvider(const std::string& id,int witch,WardrobeProviderOutfit& output,std::string& error,bool showClothes=false);  // showClothes: ignore Hide outfit for its clothing parts
 bool readWardrobeControl(int witch,const std::string& outfit,const std::string& control,uint32_t& value,uint64_t& revision);
 bool writeWardrobeControl(int witch,const std::string& outfit,const std::string& control,uint32_t value,std::string& error);
 bool wardrobeControlPinned(const std::string& outfit,const std::string& control);

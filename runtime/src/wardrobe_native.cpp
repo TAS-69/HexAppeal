@@ -98,6 +98,9 @@ struct Owned {
     uint64_t combatFallbackChanged=0;
     bool slotTargetValid=false,cleanupFailed=false;
     std::vector<WardrobeVisibilityClaim> hiddenParts;
+    HiddenPartKeys hiddenKeys;
+    uint64_t drawnGeneration=0;    // the change that check was last scheduled for
+    uint64_t drawnCheckAt=0;       // when to look once whether the parts just put on are drawn
 };
 std::map<uintptr_t,Owned> owned;
 // Saved settings live in a store per settings owner. Records that share their main entry's
@@ -122,6 +125,7 @@ struct AddonSession {
     Owned live;
     std::vector<WardrobeVisibilityClaim> shownBase;
     bool externalUnderwear=false;
+    bool outfitHidden=false;  // Hide outfit is on and every part it covers is off
     std::string status;
 };
 std::map<int,AddonSession> addonSessions;
@@ -385,7 +389,7 @@ void refreshSpouseWardrobe(uint64_t now,bool nativeWardrobeOpened=false){
         for(size_t i=8;i<16;++i)savedBarberLayoutReady&=barberCatalog.isArmorSlot(i);
         LOG("Spouse Overhaul's mounted Barber catalog is available.");
     }
-    const auto& bin=Runtime::get().folder;
+    const auto bin=pluginFile(Runtime::get().binFolder(),L"SpouseOverhaul.asi").parent_path();
     const auto log=bin/L"SpouseOverhaul.log";
     std::error_code error;
     const auto write=std::filesystem::last_write_time(log,error);
@@ -527,7 +531,8 @@ bool rememberWorn(const WardrobeSnapshot& snapshot,const OutfitSlots& slots,uint
 }
 bool applySlotVisibility(const WardrobeSnapshot& snapshot,Owned& entry,const SlotProfile& profile,bool hideAll,bool allowSlots=true,const OutfitParts* allowed=nullptr,bool providerReady=true,const OutfitParts* suppressed=nullptr,const OutfitParts* underwear=nullptr,bool hideBase=false,bool rebindAddonMasks=false){
     const auto& hiddenSlots=profile.hidden;
-    if(!hideBase&&!hideAll&&hiddenSlots.empty()&&entry.hiddenParts.empty()&&!allowed&&(!suppressed||suppressed->empty()))return true;
+    entry.hiddenKeys.attach(snapshot.renderer);
+    if(!hideBase&&!hideAll&&hiddenSlots.empty()&&entry.hiddenParts.empty()&&entry.hiddenKeys.empty()&&!allowed&&(!suppressed||suppressed->empty()))return true;
     WardrobeSnapshot fresh;
     if(!sameOutfitSnapshot(snapshot,fresh))return false;
     discardReplacedVisibilityClaims(fresh,entry.hiddenParts,rebindAddonMasks);
@@ -560,14 +565,26 @@ bool applySlotVisibility(const WardrobeSnapshot& snapshot,Owned& entry,const Slo
             it=entry.hiddenParts.erase(it);
             continue;
         }
-        if(visibilityConfirmed(fresh.renderer,it->key,true))it=entry.hiddenParts.erase(it);
+        if(visibilityConfirmed(fresh.renderer,it->key,true)){entry.hiddenKeys.erase(it->key);it=entry.hiddenParts.erase(it);}
         else {ok=false;++it;}
+    }
+    std::set<uint32_t> wornKeys,wantedHidden;
+    for(uint32_t i=0;i<fresh.claimCount;++i)wornKeys.insert(fresh.claims[i].key);
+    for(const auto& claim:targets)wantedHidden.insert(claim.key);
+    for(const auto key:entry.hiddenKeys.release(wornKeys,wantedHidden)){
+        if(std::any_of(entry.hiddenParts.begin(),entry.hiddenParts.end(),[&](const auto& part){return part.key==key;}))continue;
+        if(visibilityConfirmed(fresh.renderer,key,true)){
+            entry.hiddenKeys.erase(key);
+            LOG("Wardrobe showed part key %u again for character=%d: the part that had it was replaced while hidden.",key,fresh.witch);
+        }else ok=false;
     }
     for(const auto& claim:targets){
         bool visible=false;
         if(!readOutfitPartVisibility(fresh.renderer,claim.key,visible)){ok=false;continue;}
-        if(!visible)continue;
-        if(visibilityConfirmed(fresh.renderer,claim.key,false)){
+        // Already off: ours if Hex Appeal switched the key off for an earlier part, otherwise the game's own choice.
+        if(!visible&&!entry.hiddenKeys.owns(claim.key))continue;
+        if(!visible||visibilityConfirmed(fresh.renderer,claim.key,false)){
+            entry.hiddenKeys.add(claim.key);
             if(std::find(entry.hiddenParts.begin(),entry.hiddenParts.end(),claim)==entry.hiddenParts.end())entry.hiddenParts.push_back(claim);
         }else ok=false;
     }
@@ -617,7 +634,7 @@ const OutfitSlots& defaultSlots(const WardrobeSnapshot& snapshot){
         retry=now+2000;
         auto& runtime=Runtime::get();
         auto manifest=runtime.dependencyStatus()->manifest.path;
-        if(manifest.empty())manifest=runtime.folder/L"dmm/manifest.tsv";
+        if(manifest.empty())manifest=runtime.binFolder()/L"dmm/manifest.tsv";
         const auto mounted=readMountedRoutes(manifest);
         const auto active=mounted.find(route);
         if(active!=mounted.end())entry->second=readDefaultWardrobeSlots(active->second,snapshot.witch);
@@ -662,6 +679,7 @@ bool queueSlotLook(const WardrobeSnapshot& snapshot,Owned& entry,const OutfitSlo
         entry.slotAttempt=generation;
         entry.slotDeadline=0;entry.slotTarget=outfitSlotParts(availableTarget);
         entry.slotTargetValid=true;
+        if(entry.drawnGeneration!=generation){entry.drawnGeneration=generation;entry.drawnCheckAt=GetTickCount64()+3000;}  // a retry doesn't move it
         status=entry.missingSavedSlot.empty()?"Outfit / active":"Outfit / waiting for "+entry.missingSavedSlot;
         return true;
     }
@@ -720,6 +738,7 @@ bool queueSlotLook(const WardrobeSnapshot& snapshot,Owned& entry,const OutfitSlo
         return false;
     }
     entry.slotTarget=outfitSlotParts(availableTarget);entry.slotDeadline=GetTickCount64()+5000;
+    entry.drawnCheckAt=0;entry.drawnGeneration=generation;  // checked once the new parts are on
     entry.slotTargetValid=true;
     status="Outfit / waiting for assembly";
     LOG("Wardrobe slots queued witch=%d profile=%d remove=%zu add=%zu.",snapshot.witch,int(selected),removals.size(),additions.size());
@@ -797,6 +816,7 @@ void updateSlotLook(const WardrobeSnapshot& snapshot,Owned& entry,const OutfitSl
         edit.restore.clear();
         edit.restoring=false;
         entry.slotDeadline=0;
+        entry.drawnCheckAt=now+3000;
         Runtime::get().requestShapeReapply(snapshot.witch);
         status="Outfit / active";
         LOG("Native outfit slots acknowledged witch=%d.",snapshot.witch);
@@ -808,11 +828,38 @@ void updateSlotLook(const WardrobeSnapshot& snapshot,Owned& entry,const OutfitSl
             LOG("Wardrobe witch=%d still present after assembly: %s.",snapshot.witch,part.c_str());
     }
 }
+// "Active" means the parts are attached. Once per change, the log also says whether each one has a model and is switched
+// on, as clothes that are attached but not shown look the same from here as an outfit that works.
+void logDrawnParts(const WardrobeSnapshot& snapshot,Owned& entry,uint64_t now,bool everyPart=false){
+    if(!entry.drawnCheckAt||now<entry.drawnCheckAt)return;
+    entry.drawnCheckAt=0;
+    // A part can have several entries, of which only one holds its model: the best of them counts.
+    enum State{Empty,Unknown,Off,Hidden,Shown};
+    std::map<std::string,State> parts;
+    for(uint32_t i=0;i<snapshot.claimCount;++i){
+        const auto& claim=snapshot.claims[i];
+        if(claim.kind==WardrobePartKind::Underwear||(!everyPart&&!entry.slotTarget.empty()&&!entry.slotTarget.count(claim.prefab)))continue;
+        bool visible=true;
+        const auto state=!claim.scene?Empty:!readOutfitPartVisibility(snapshot.renderer,claim.key,visible)?Unknown:
+            visible?Shown:entry.hiddenKeys.owns(claim.key)?Hidden:Off;
+        auto& best=parts.emplace(claim.prefab,state).first->second;
+        best=std::max(best,state);
+    }
+    std::string off,hidden,empty,unknown;unsigned shown=0;
+    for(const auto& [part,state]:parts){
+        if(state==Shown)++shown;
+        else (state==Hidden?hidden:state==Off?off:state==Unknown?unknown:empty)+=" "+part;
+    }
+    LOG("Worn parts of character=%d: %u shown.%s%s%s%s%s%s%s%s",snapshot.witch,shown,hidden.empty()?"":" Hidden by Hex Appeal:",hidden.c_str(),
+        off.empty()?"":everyPart?" Switched off by the outfit's own options, Hide outfit, the game or another mod:":" Switched off by the game or another mod:",off.c_str(),empty.empty()?"":" No model loaded:",empty.c_str(),
+        unknown.empty()?"":" Visibility unknown:",unknown.c_str());
+}
 void tickSlotLook(const WardrobeSnapshot& snapshot,Owned& entry,const OutfitSlots& current,const SlotProfile& profile,const OutfitSlots* saved,bool masked,std::string& status){
     const auto previous=status;
     const auto& edit=savedEdits[snapshot.witch];
     const auto selected=edit.open||edit.restoring?SlotOutfit::Saved:profile.selected;
     updateSlotLook(snapshot,entry,current,profile,saved,masked,status);
+    logDrawnParts(snapshot,entry,GetTickCount64());
     if(status!=previous&&selected!=SlotOutfit::Game)
         LOG("Wardrobe witch=%d profile=%d: %s.",snapshot.witch,int(selected),status.c_str());
 }
@@ -910,7 +957,7 @@ bool refreshApplyAppearance(bool beforeWrite){
     reportWardrobeReadiness();
     return engineReady;
 }
-uint32_t refreshDelay(){const auto ini=Runtime::get().folder/L"HexAppeal.ini";return std::clamp<uint32_t>(GetPrivateProfileIntW(L"Wardrobe",L"RefreshDelayMs",500,ini.c_str()),100,10000);}
+uint32_t refreshDelay(){const auto ini=Runtime::get().iniFile();return std::clamp<uint32_t>(GetPrivateProfileIntW(L"Wardrobe",L"RefreshDelayMs",500,ini.c_str()),100,10000);}
 }
 bool initializeNativeWardrobe(std::string& error){
     auto& runtime=Runtime::get();std::lock_guard<std::mutex> lock(mutex);
@@ -925,7 +972,7 @@ bool initializeNativeWardrobe(std::string& error){
     slotGeneration.fill(1);
     refreshWardrobeStorage(GetTickCount64());
     if(!initializeWardrobeAPI(runtime.profiles.parent_path()/L"wardrobe-controls.ini",settingsError))LOG_ERR("%s",settingsError.c_str());
-    const auto ini=runtime.folder/L"HexAppeal.ini";
+    const auto ini=runtime.iniFile();
     writesAllowed=GetPrivateProfileIntW(L"Development",L"EnableWardrobeWrites",1,ini.c_str())!=0;
     traceBarberOutfit=GetPrivateProfileIntW(L"Development",L"TraceBarberOutfit",0,ini.c_str())!=0;
     configureSlots(ini);
@@ -1006,7 +1053,7 @@ void tickNativeWardrobe(uintptr_t actor,int witch,uint64_t observedAt){
         unsigned discarded=0;
         for(auto other=owned.begin();other!=owned.end();){
             auto& candidate=other->second;
-            const bool hasOutfitState=candidate.installed||candidate.pending||candidate.unacknowledged||!candidate.hiddenParts.empty();
+            const bool hasOutfitState=candidate.installed||candidate.pending||candidate.unacknowledged||!candidate.hiddenParts.empty()||!candidate.hiddenKeys.empty();
             const WardrobeInstance instance{other->first,candidate.control,candidate.renderer,candidate.node,candidate.witch};
             if(!canDiscardWardrobeInstance(instance,base,now-candidate.lastSeen,hasOutfitState)){
                 ++other;
@@ -1020,7 +1067,9 @@ void tickNativeWardrobe(uintptr_t actor,int witch,uint64_t observedAt){
     }
     auto& entry=owned[actor];
     if(entry.node!=snapshot.node||entry.control!=snapshot.control||entry.renderer!=snapshot.renderer||entry.witch!=witch){
-        entry={};entry.node=snapshot.node;entry.control=snapshot.control;entry.renderer=snapshot.renderer;entry.witch=witch;entry.observedAt=now;appliedGeneration[witch]=0;
+        // The switched-off part keys belong to the renderer, which can outlive the node.
+        auto hiddenKeys=std::move(entry.hiddenKeys);
+        entry={};entry.hiddenKeys=std::move(hiddenKeys);entry.node=snapshot.node;entry.control=snapshot.control;entry.renderer=snapshot.renderer;entry.witch=witch;entry.observedAt=now;appliedGeneration[witch]=0;
     }
     if(entry.lastSeen&&!wardrobeActorRecentlySeen(observedAt,entry.lastSeen)){
         entry.slotAttempt=0;entry.slotRequest=0;entry.attempted=0;
@@ -1031,7 +1080,8 @@ void tickNativeWardrobe(uintptr_t actor,int witch,uint64_t observedAt){
     }
     entry.lastSeen=observedAt;
     refreshSpouseWardrobe(now);
-    const bool nudeRequested=(Runtime::get().outfitHiddenMask.load()&(1u<<witch))!=0;
+    // What is tried on in the [HA] Wardrobe editor is shown, even with Hide outfit on.
+    const bool nudeRequested=(Runtime::get().outfitHiddenMask.load()&(1u<<witch))!=0&&!savedEdits[witch].open;
     if(spouseState.combatEditorOpen&&spouseState.combatEditorNpc&&
        spouseState.combatEditorNpc==wornOutfits[witch].spouseNpc&&snapshot.actor==wornOutfits[witch].actor){
         applyCombatVisibility(snapshot,entry,slotStore.profile(witch),false,true,now);
@@ -1054,7 +1104,7 @@ void tickNativeWardrobe(uintptr_t actor,int witch,uint64_t observedAt){
     const auto primary=rememberWorn(snapshot,current,now,observedAt);
     const auto& slotProfile=slotStore.profile(witch);
     if(!primary){
-        if(!entry.hiddenParts.empty())applySlotVisibility(snapshot,entry,slotProfile,false,false);
+        if(!entry.hiddenParts.empty()||!entry.hiddenKeys.empty())applySlotVisibility(snapshot,entry,slotProfile,false,false);
         return;
     }
     if(settlingSpouseGear(wornOutfits[witch].spouseNpc,now)){
@@ -1110,6 +1160,7 @@ void tickNativeWardrobe(uintptr_t actor,int witch,uint64_t observedAt){
     if(!switching)return;
     if(slotProfileActive){
         if(emptyProfile){
+            entry.drawnCheckAt=0;
             if(masked&&edit.restoring){edit.restore.clear();edit.restoring=false;}
             status=masked?"Outfit / active (empty)":"Outfit / waiting to hide inactive clothing";
             return;
@@ -1125,7 +1176,7 @@ void tickNativeWardrobe(uintptr_t actor,int witch,uint64_t observedAt){
     if(entry.refresh.pending()&&entry.refreshOutfit==choiceId)entry.refresh.generation=selected.generations[witch];else entry.refresh.sync(selected.generations[witch]);
     if(entry.pending||entry.unacknowledged){
         const bool observed=has(entry.requested)&&!has(entry.removed);
-        if(observed){entry.pending=false;entry.unacknowledged=false;entry.installed=entry.requested!=entry.original;entry.current=entry.installed?entry.requested:"";const bool transition=entry.refresh.acknowledged(entry.installed,GetTickCount64());appliedGeneration[witch]=entry.refresh.pending()?0:entry.attempted;if(transition)entry.attempted=0;status=entry.refresh.pending()?"Outfit / refreshing":"Outfit / active";if(!entry.refresh.pending()){Runtime::get().requestShapeReapply(witch);LOG("Wardrobe final assembly acknowledged; saved shape refit queued for witch=%d.",witch);}LOG("Wardrobe switch acknowledged witch=%d actor=%p node=%p prefab=%s.",witch,reinterpret_cast<void*>(actor),reinterpret_cast<void*>(snapshot.node),entry.requested.c_str());}
+        if(observed){entry.pending=false;entry.unacknowledged=false;entry.installed=entry.requested!=entry.original;entry.current=entry.installed?entry.requested:"";const bool transition=entry.refresh.acknowledged(entry.installed,GetTickCount64());appliedGeneration[witch]=entry.refresh.pending()?0:entry.attempted;if(transition)entry.attempted=0;status=entry.refresh.pending()?"Outfit / refreshing":"Outfit / active";if(!entry.refresh.pending()){entry.drawnCheckAt=now+3000;Runtime::get().requestShapeReapply(witch);LOG("Wardrobe final assembly acknowledged; saved shape refit queued for witch=%d.",witch);}LOG("Wardrobe switch acknowledged witch=%d actor=%p node=%p prefab=%s.",witch,reinterpret_cast<void*>(actor),reinterpret_cast<void*>(snapshot.node),entry.requested.c_str());}
         else if(entry.pending&&int32_t(GetTickCount()-entry.deadline)>=0){entry.pending=false;entry.unacknowledged=true;status="Outfit / waiting for a stable assembly";LOG("Wardrobe switch unconfirmed witch=%d.",witch);}
         if(entry.unacknowledged&&has(entry.removed)&&!has(entry.requested)){
             entry.unacknowledged=false;
@@ -1150,7 +1201,7 @@ void tickNativeWardrobe(uintptr_t actor,int witch,uint64_t observedAt){
     if(entry.refresh.phase==WardrobeRefreshCycle::Original)isDefault=true;
     if(!entry.refresh.readyToRestore(GetTickCount64())){status="Outfit / refreshing";return;}
     if((!isDefault&&entry.installed&&entry.current==desired&&has(desired)&&!snapshot.defaultGarment)||(!entry.installed&&snapshot.defaultGarment&&(isDefault||has(desired)))){
-        entry.attempted=selected.generations[witch];appliedGeneration[witch]=entry.attempted;status="Outfit / active";return;
+        entry.attempted=selected.generations[witch];appliedGeneration[witch]=entry.attempted;status="Outfit / active";logDrawnParts(snapshot,entry,now,true);return;
     }
     appliedGeneration[witch]=0;
     if(entry.attempted==selected.generations[witch]){status="Waiting for outfit assembly";return;}
@@ -1242,10 +1293,24 @@ WardrobeEditorStatus wardrobeEditorStatus(int target){
     for(int witch=0;witch<6;++witch)if((target<0||target==witch)&&!choiceErrors[witch].empty()){
         result.caption="Selection not saved";result.detail=choiceErrors[witch];result.warning=true;break;
     }
+    if(const auto issue=gameFeatureIssue();!issue.empty()){result.caption=result.detail=issue;result.warning=true;}
+    else if(const auto hidden=Runtime::get().outfitHiddenMask.load()&63u;hidden&&!result.warning){
+        // An outfit from another mod decides for itself whether it follows Hide outfit, so nothing is claimed for those.
+        const bool own=wardrobeOutfitId(result.selected)=="hexappeal/default";
+        const bool worn=result.caption=="Outfit / active"||result.caption=="Outfit / following game"||result.caption=="Outfit / following Barber"||
+            result.caption=="Outfit / following Spouse Overhaul Combat Gear";
+        if(target<0){
+            unsigned count=0;for(int i=0;i<6;++i)count+=(hidden>>i)&1u;
+            result.caption+=". Hide outfit is on for "+std::to_string(count);
+        }else if(own&&worn&&!result.editingSaved&&(hidden&(1u<<target))){
+            result.caption+=", hidden by Hide outfit";
+            result.detail="The clothes are on, but Hide outfit is ticked below, so they aren't shown.";
+        }
+    }
     return result;
 }
 static bool requestSlotOutfitLocked(int witch,SlotOutfit outfit,std::string& error){
-    if(!slotStoreReady){error=slotStoreIssue;return false;}
+    if(!slotStoreReady){const auto issue=gameFeatureIssue();error=issue.empty()?slotStoreIssue:issue;return false;}
     std::array<SlotOutfit,6> previous{};
     for(int i=0;i<int(previous.size());++i)previous[i]=slotStore.profile(i).selected;
     if(!slotStore.select(witch,outfit,error))return false;
@@ -1279,7 +1344,7 @@ bool openSavedWardrobe(int witch,std::string& error){
     if(witch<0||witch>=int(wornOutfits.size())){error="Choose one character.";return false;}
     auto& edit=savedEdits[witch];
     if(edit.open)return true;
-    if(!slotStoreReady){error=slotStoreIssue;return false;}
+    if(!slotStoreReady){const auto issue=gameFeatureIssue();error=issue.empty()?slotStoreIssue:issue;return false;}
     if(!capabilities().switchReady){error=detail;return false;}
     if(!slotTransportReady){error=slotTransportIssue;return false;}
     const auto& worn=wornOutfits[witch];
@@ -1350,7 +1415,7 @@ bool equipWardrobeItem(int witch,const std::string& slot,const OutfitParts& part
     if(witch>=firstAddonCharacter)return equipAddonItem(witch,slot,parts,error);
     std::lock_guard<std::mutex> lock(mutex);
     if(witch<0||witch>=int(wornOutfits.size())){error="Choose one character.";return false;}
-    if(!slotStoreReady){error=slotStoreIssue;return false;}
+    if(!slotStoreReady){const auto issue=gameFeatureIssue();error=issue.empty()?slotStoreIssue:issue;return false;}
     if(!capabilities().switchReady){error=detail;return false;}
     if(!slotTransportReady){error=slotTransportIssue;return false;}
     if(!validOutfitSlot(slot)||parts.empty()||std::any_of(parts.begin(),parts.end(),[&](const auto& part){
@@ -1385,7 +1450,7 @@ bool setWardrobeSlotHidden(int witch,const std::string& slot,bool hidden,std::st
         storeChanged(session);
         return true;
     }
-    if(!slotStoreReady){error=slotStoreIssue;return false;}
+    if(!slotStoreReady){const auto issue=gameFeatureIssue();error=issue.empty()?slotStoreIssue:issue;return false;}
     return slotStore.setHidden(witch,slot,hidden,error);
 }
 bool unequipWardrobeSlot(int target,const std::string& slot,std::string& error){
@@ -1552,6 +1617,14 @@ void tickAddonWardrobe(uintptr_t actor,int target,uint64_t observedAt){
     if(session.actor!=actor||live.node!=snapshot.node||live.renderer!=snapshot.renderer||live.control!=snapshot.control){
         Owned replacement;
         if(session.actor!=actor){
+            if(!live.hiddenParts.empty()||!live.hiddenKeys.empty()||!session.shownBase.empty()){
+                WardrobeSnapshot old;
+                if(captureWardrobeSnapshot(session.actor,target,base,old,addon->appearance.c_str())&&
+                   old.node==live.node&&old.renderer==live.renderer&&old.control==live.control){
+                    applySlotVisibility(old,live,SlotProfile{},false,false,nullptr,true,nullptr,nullptr,false,true);
+                    if(!session.shownBase.empty())addonBaseUnderwear(old,session,false,false,enabled);  // and no underwear forced on under them
+                }
+            }
             if(session.edit.open)
                 endAddonPreview(*session.data,session.data->store.profile(0).selected==SlotOutfit::Game);
             session.edit={};
@@ -1567,6 +1640,8 @@ void tickAddonWardrobe(uintptr_t actor,int target,uint64_t observedAt){
             replacement.slotRetryAt=live.slotRetryAt;
             replacement.slotDeadline=live.slotDeadline;
             replacement.slotTarget=std::move(live.slotTarget);
+            replacement.hiddenKeys=std::move(live.hiddenKeys);  // kept only if the renderer is still the same
+            replacement.drawnCheckAt=live.drawnCheckAt;
         }
         live=std::move(replacement);
         session.shownBase.clear();
@@ -1594,7 +1669,7 @@ void tickAddonWardrobe(uintptr_t actor,int target,uint64_t observedAt){
         session.followKnown=true;
     }
     const auto* preview=addonPreview(session);
-    const bool hideOutfit=enabled&&profile.hideOutfit;
+    const bool hideOutfit=enabled&&profile.hideOutfit&&!preview;
     const bool hideUnderwear=enabled&&addonUnderwearHidden(target)&&(!commonUnderwear||!underwearOwnership(target).delegated);
     const bool expose=hideOutfit||(profile.selected==SlotOutfit::Saved&&profile.hasSaved&&profile.saved.empty());
     const bool baseHidden=!commonUnderwear&&addonBaseUnderwear(snapshot,session,expose,hideUnderwear,enabled);
@@ -1640,6 +1715,7 @@ void tickAddonWardrobe(uintptr_t actor,int target,uint64_t observedAt){
     if(enabled)for(const auto& [slot,parts]:session.worn)if(profile.hidden.count(slot))
         hidden.insert(parts.begin(),parts.end());
     const bool visibility=applySlotVisibility(snapshot,live,profile,false,false,nullptr,true,&hidden,&itemLook.underwear,baseHidden,true);
+    session.outfitHidden=hideOutfit&&visibility;
     if(commonUnderwear)
         setOutfitHiddenActor(snapshot.actor,snapshot.renderer,target,enabled&&expose,
             visibility,session.underwearPresent,enabled&&expose&&!hideOutfit);
@@ -1655,9 +1731,11 @@ void tickAddonWardrobe(uintptr_t actor,int target,uint64_t observedAt){
         status="The saved outfit references equipment from an earlier version of this add-on.";
         return;
     }
+    logDrawnParts(snapshot,live,now);
     if(current==wanted||maskExtras){
         if(live.slotDeadline&&visibility)
             LOG("Wardrobe outfit acknowledged for add-on record %u.",addon->recordKey);
+        if(live.slotDeadline)live.drawnCheckAt=now+3000;
         live.slotDeadline=0;
         if(edit.restoring&&visibility)edit={};
         live.slotRetry.tryAgain(now,true,true,0);
@@ -1700,6 +1778,8 @@ AddonWardrobeStatus addonWardrobeStatus(int target){
     if(!enabled)status="Character patch disabled.";
     else if(actorSeen&&session.checked&&(!writesAllowed||!engineReady||!slotTransportReady))
         status=!writesAllowed||!engineReady?detail:slotTransportIssue;
+    if(const auto issue=gameFeatureIssue();!issue.empty())status=issue;
+    else if(session.outfitHidden&&profile.hideOutfit&&!session.edit.open&&actorSeen)status+=" Hidden by Hide outfit.";
     const bool savedAvailable=profile.hasSaved&&addonSupportsSlots(*addon,profile.saved);
     return {std::move(status),actorSeen?session.worn:OutfitSlots{},profile.saved,session.edit.draft,profile.hidden,profile.selected,
             enabled&&addonCanEdit(session),session.edit.open,profile.hideOutfit,savedAvailable,
@@ -1981,7 +2061,7 @@ bool readOwnedOutfitVisibility(uintptr_t actor,int witch,OutfitVisibilityPolicy&
     policy.owned=true;policy.owner=entry.node;policy.prefab=entry.current;
     if(!engineReady||!writesAllowed)return true;
     WardrobeProviderOutfit provider;std::string error;
-    if(!resolveWardrobeProvider(wardrobeOutfitId(selected.choices[witch]),witch,provider,error)||provider.prefab!=entry.current)return true;
+    if(!resolveWardrobeProvider(wardrobeOutfitId(selected.choices[witch]),witch,provider,error,savedEdits[witch].open)||provider.prefab!=entry.current)return true;  // the editor shows what is tried on
     policy.enabled=true;policy.replaceBaseUnderwear=(provider.policyFlags&HA_REPLACE_BASE_UNDERWEAR)!=0;
     for(const auto& part:provider.visibilityParts)policy.parts.push_back({part.part,part.visible});
     return true;

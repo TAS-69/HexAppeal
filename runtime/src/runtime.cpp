@@ -115,6 +115,10 @@ std::string Runtime::skinToneFailure(){
     return skinToneError;
 }
 
+std::string Runtime::wardrobeOptionIssue() const{
+    return wardrobeOptionMissing.load()?"[HA] Wardrobe isn't in the game's Interact menu data, so it can't show when you interact with a witch. "
+        "DMM adds it: update DMM to its latest version, keep one Hex Appeal body option on, mount again and restart the game.":std::string{};
+}
 std::string Runtime::diagnosticReport(const std::string& graphics){
     const auto dependency=dependencyStatus();const auto& deps=*dependency;
     const auto checks=compatibilityStatus();
@@ -134,6 +138,11 @@ std::string Runtime::diagnosticReport(const std::string& graphics){
     };
     out<<"Wardrobe updates / last "<<age(wardrobeTickAt.load())<<"; loaded-actor scan "<<age(wardrobeScanAt.load())
        <<" ("<<wardrobeScanActors.load()<<" actors)\n";
+    if(const auto issue=gameFeatureIssue();!issue.empty()){
+        out<<"Game version / "<<issue<<'\n';
+        if(!gameLayoutIssue().empty())out<<"  Lookup stopped at: "<<gameLayoutIssue()<<'\n';
+    }
+    if(const auto issue=wardrobeOptionIssue();!issue.empty())out<<issue<<'\n';
     out<<"\nDependencies and paths\n";
     const std::pair<const char*,const DependencyFile*> files[]={
         {"Crimson Desert",&deps.game},{"Definitive Mod Manager",&deps.manager},{"DMM active file list",&deps.manifest},
@@ -309,6 +318,12 @@ static std::filesystem::path modulePath(HMODULE module) {
 }
 void Runtime::initialize(HMODULE self) {
     folder=modulePath(self).parent_path();
+    // The plugin may be kept in a folder of its own (bin64/plugins): the game is where its executable runs from.
+    const auto executable=modulePath(nullptr);
+    if(_wcsicmp(executable.filename().c_str(),L"CrimsonDesert.exe")==0)bin=executable.parent_path();
+    std::error_code iniError;
+    ini=folder/L"HexAppeal.ini";
+    if(!std::filesystem::exists(ini,iniError)&&std::filesystem::exists(binFolder()/L"HexAppeal.ini",iniError))ini=binFolder()/L"HexAppeal.ini";
     wchar_t local[MAX_PATH]{};
     if(SUCCEEDED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,local))) {
         profiles=std::filesystem::path(local)/L"HexAppeal"/L"profiles.ini";
@@ -317,7 +332,6 @@ void Runtime::initialize(HMODULE self) {
         buildId=sha256(modulePath(self),false).substr(0,8);
         if(!ec)ml::Log::OpenSession(profiles.parent_path()/L"HexAppeal.log");
     }
-    const auto ini=folder/L"HexAppeal.ini";
     const auto read=[&](const wchar_t* name,int def){return GetPrivateProfileIntW(L"General",name,def,ini.c_str());};
     key=int(read(L"ActivationKeyVK",VK_F9));if(key<1||key>255)key=VK_F9;
     control=read(L"Control",0)!=0;alt=read(L"Alt",0)!=0;shift=read(L"Shift",0)!=0;
@@ -338,6 +352,9 @@ void Runtime::initialize(HMODULE self) {
     if(logPath.empty())OutputDebugStringW(L"Hex Appeal: could not create the LocalAppData log.\n");
     LOG("Hex Appeal " HEX_APPEAL_BUILD_VERSION " initialized. Overlay shortcut VK=%d Ctrl=%d Alt=%d Shift=%d.",
         key,int(control),int(alt),int(shift));
+    if(!bin.empty()&&_wcsicmp(bin.c_str(),folder.c_str())!=0)
+        LOG("Hex Appeal runs from %s; the game is in %s.",folder.u8string().c_str(),bin.u8string().c_str());
+    if(std::error_code missing;!std::filesystem::exists(ini,missing))LOG("HexAppeal.ini was not found beside the plugin or in the game's folder. Its defaults apply.");
 }
 void Runtime::loadInterface(const std::filesystem::path& ui) {
     const auto value=[&](const wchar_t* name,int fallback){return int(GetPrivateProfileIntW(L"Interface",name,fallback,ui.c_str()));};
@@ -418,7 +435,7 @@ void Runtime::tickAuto(uint64_t now,bool flush) {
     if(dependency->scanned){
         for(size_t i=0;i<model.saved.size();++i)if(mask&(1u<<i)){
             const auto issue=profileDependencyIssue(model.saved[i],shapingAvailable,hexAvailable,weightAvailable);
-            if(!issue.empty()){mask&=~(1u<<i);if(error.empty())error=dependency->game.valid&&dependency->instant.valid&&dependency->canShapeBody()&&!native.shapingDetail.empty()?native.shapingDetail:issue;}
+            if(!issue.empty()){mask&=~(1u<<i);if(const auto version=shapingAvailable||!dependency->game.valid||!dependency->instant.valid||!dependency->canShapeBody()?std::string{}:gameFeatureIssue();error.empty())error=!version.empty()?version:dependency->game.valid&&dependency->instant.valid&&dependency->canShapeBody()&&!native.shapingDetail.empty()?native.shapingDetail:issue;}
         }
         if(!mask){model.message=error;autoError=false;return;}
     }

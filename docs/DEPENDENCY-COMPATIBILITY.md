@@ -1,6 +1,6 @@
 # Dependency compatibility
 
-The dependency checks separate the installed version from the checks needed to use each feature. A new hash produces an **Unverified** warning. Readable files and a passing native interface remain usable. From 1.2.0, a new Instant Surgery (original or Remake) or Two Reasons Body Physics version shows **Compatible** instead, without a warning, once it passes the live checks below. Failed requirements produce a **Blocked** state with the specific reason. Version 1.0.1 also checks the selected witch body independently of Venus Body for Damiane installed for Damiane.
+The dependency checks separate the installed version from the checks needed to use each feature. A new hash produces an **Unverified** warning. Readable files and a passing native interface remain usable. From 1.2.0, a new Instant Surgery (original or Remake) or Two Reasons Body Physics version shows **Compatible** instead, without a warning, once it passes the live checks below. From 1.2.2 so do Crimson Desert itself, Character Creator and Spouse Overhaul. Crimson Desert shows **Checking** while Hex Appeal is still learning or checking a version of it. Failed requirements produce a **Blocked** state with the specific reason. Version 1.0.1 also checks the selected witch body independently of Venus Body for Damiane installed for Damiane.
 
 Open **F9 → Settings → Dependencies & paths**. File rows show which downloads were found and verified. **Feature checks** show whether the active integration is ready. Hover a blocked row or its error icon for the cause.
 
@@ -10,6 +10,8 @@ Open **F9 → Settings → Dependencies & paths**. File rows show which download
 | Unverified file, checks pass | Feature remains usable with the version warning |
 | New Instant Surgery version whose shaping functions are found and pass the neutral-shape self-check | **Compatible**, no warning |
 | New Two Reasons Body Physics version that has taken a shape through the handoff | **Compatible**, no warning |
+| New Crimson Desert version in which every address Hex Appeal needs is found and checked | **Compatible**, no warning. If something is missing, the panel names it and the feature that goes without |
+| New Character Creator or Spouse Overhaul version with which the outfit and underwear checks pass | No warning |
 | File missing, unreadable or wrong basic format | Affected feature is blocked |
 | Native function, export, metadata or ownership check fails | Affected operation is blocked with its actual interface error |
 | Hex's Hentai Preset contains an unsupported setting | HEX is held; VENUS/FLAT and independent controls remain available when their own requirements pass |
@@ -30,7 +32,7 @@ Weight uses the native shaping adapter and needs no outfit dependency. Dancer de
 - External presets for the HEX slot accept a UTF-8 BOM, comments and surrounding whitespace. Unknown shape fields, invalid numbers, missing markers and unreadable/oversized files return parsing errors.
 - Base underwear, Wardrobe and Weight report separate checks. Uninitialized features explain a blocked shaping adapter; an independent feature error keeps its own reason.
 
-The native adapter still relies on private interfaces. A future release that changes their layout needs an adapter update. Passing a basic format or native check cannot prove every animation, material, garment fit or future dependency release. The warning remains until that upstream version receives its own verification.
+The native adapter still relies on private interfaces. A future release that changes their layout needs an adapter update. Passing a basic format or native check cannot prove every animation, material, garment fit or future dependency release. **Compatible** means the live checks passed, not that the version was tested. A version without passing live checks keeps its warning until it has been verified.
 
 ## Verification
 

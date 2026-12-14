@@ -4,6 +4,8 @@ Open **F9 → Wardrobe**, choose a witch and pick a look. **[CD] Vanilla** uses 
 
 Choose **Edit [HA] Wardrobe** to preview and equip items. On supported game builds, look at a witch and hold the game’s focus key (**Ctrl** by default). Use the key shown beside **[HA] Wardrobe** in the outer interaction prompts. Search by item name, ID or tag, then select an item to preview it in its slot. **Apply and save** keeps the new look active. **Cancel** returns to the previous outfit. **Clear all slots** clears the preview after you confirm.
 
+DMM adds the option to the game when it mounts a Hex Appeal body option. If it isn't there, look at the Wardrobe tab: it says if DMM hasn't added it. In that case update DMM, keep one option on, mount again and restart. If the tab says nothing about it, please send **F9 → Log → Save report**.
+
 Opening Wardrobe from the interaction prompts hides the game HUD while you preview. The HUD returns when you close the editor.
 
 The picker reads stock equipment from your installed game. It also looks for compatible items registered by mounted outfit mods. Names and icons come from the available game or mod data. The game resolves the saved part names against the current mount. If a part is unavailable after changing mods, Wardrobe reports its name and keeps the current outfit. Replace or clear that slot to use the rest of the look.
@@ -46,4 +48,4 @@ This is experimental and automatic. It isn't tuned for every outfit, body mod or
 
 ## Hide outfit
 
-**Hide outfit** changes visibility for equipped clothing slots. **Outfit slots** also lets you hide one slot at a time. Both controls leave the equipped and saved part IDs in their slots. Base underwear stays separate. See [Hide outfit](Outfit-Visibility.md) and [provider setup](SDK-Outfit-Visibility.md).
+**Hide outfit** changes visibility for equipped clothing slots. **Outfit slots** also lets you hide one slot at a time. Both controls leave the equipped and saved part IDs in their slots. While **Edit [HA] Wardrobe** is open the clothes show even with **Hide outfit** on, so you can see what you're picking, and hide again when you close it. Slots hidden one by one stay hidden. The outfit status says when **Hide outfit** is what's hiding them. Base underwear stays separate. See [Hide outfit](Outfit-Visibility.md) and [provider setup](SDK-Outfit-Visibility.md).

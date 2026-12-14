@@ -32,7 +32,11 @@ struct Runtime {
     std::atomic<BackendFactory> providerFactory{nullptr};
     Model model;
     NativeState native;
-    std::filesystem::path folder;
+    std::filesystem::path folder;   // where HexAppeal.asi is: bin64, or a plugin folder under it
+    std::filesystem::path bin;      // the running game's own folder (bin64); empty outside the game
+    const std::filesystem::path& binFolder() const {return bin.empty()?folder:bin;}
+    std::filesystem::path ini;      // HexAppeal.ini beside the plugin, else the one in bin64
+    std::filesystem::path iniFile() const {return ini.empty()?folder/L"HexAppeal.ini":ini;}
     std::filesystem::path profiles;
     int key=VK_F9;
     bool control=false,alt=false,shift=false;
@@ -91,6 +95,9 @@ struct Runtime {
     void reportSkinToneFailure(const std::string& detail);
     std::string skinToneFailure();
     std::string diagnosticReport(const std::string& graphics={});
+    // Why the [HA] Wardrobe option can't be in the Interact menu, in words for the player; empty when it can.
+    std::atomic<bool> wardrobeOptionMissing{false};
+    std::string wardrobeOptionIssue() const;
     std::string recentLog();
     bool saveDiagnosticReport(std::filesystem::path& path,std::string& error,const GraphicsReportSource& graphics={});
     void selectionChanged();

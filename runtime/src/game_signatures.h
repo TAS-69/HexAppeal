@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace hex {
 // Addresses the native Wardrobe interaction uses (spouse_interaction.cpp).
@@ -44,6 +45,9 @@ SignatureResult resolveBySignature(const unsigned char* image);
 // For tests: compares a result with the addresses the signatures were made
 // from. Returns false with a reason; 'compared' is false for another build.
 bool signaturesMatchSource(const SignatureResult& result,bool& compared,std::string& detail);
+// For tests: every code pattern in the tables, so a test can check that none holds a byte the linker chose.
+struct SignaturePattern{const char* table;const char* field;const char* pattern;};
+std::vector<SignaturePattern> signaturePatterns();
 // Starts lookup on its own thread when the running build is not in the table,
 // or when [Development] ForceSignatureLayout=1. Returns at once.
 void startGameLayoutResolution(const std::filesystem::path& ini);

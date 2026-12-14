@@ -155,6 +155,6 @@ link(build/'barber_catalog_tests.exe',[model,runtime,*dependency_objects,objects
 link(build/'wardrobe_stock_tests.exe',[model,runtime,*dependency_objects,objects['src/wardrobe_items.cpp'],objects['src/wardrobe_slots.cpp'],objects['src/wardrobe_stock_items.cpp'],objects['src/wardrobe_mounted_items.cpp'],objects['src/wardrobe_snapshot.cpp'],extra(root/'tests'/'wardrobe_stock.cpp')])
 link(build/'wardrobe_names_tests.exe',[objects['src/wardrobe_items.cpp'],objects['src/wardrobe_slots.cpp'],extra(root/'tests'/'wardrobe_names.cpp')])
 link(build/'outfit_refit_engine_tests.exe',[model,runtime,*dependency_objects,objects['src/outfit_refit.cpp'],objects['src/pac_mesh.cpp'],objects['src/refit_geometry.cpp'],extra(root/'tests'/'outfit_refit_engine.cpp')])
-link(build/'game_signatures_tests.exe',[objects['src/game_signatures.cpp'],extra(root/'tests'/'game_signatures.cpp')])
+link(build/'game_signatures_tests.exe',[objects['src/game_signatures.cpp'],extra(root/'tests'/'game_signatures.cpp'),objects['vendor/minhook/src/hde/hde64.c']])
 link(build/'render_preview.exe',[extra(root/'tools'/'render_preview.cpp')])
 print(json.dumps({'status':'built','asi':str(out/'HexAppeal.asi'),'bytes':(out/'HexAppeal.asi').stat().st_size,'sha256':hashlib.sha256((out/'HexAppeal.asi').read_bytes()).hexdigest(),'compiler':compiler},indent=2))

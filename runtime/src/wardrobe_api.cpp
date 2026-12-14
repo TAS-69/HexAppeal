@@ -294,7 +294,7 @@ WardrobeItemLook resolveWardrobeItems(const OutfitSlots& slots,const WardrobeIte
     }
     return look;
 }
-bool resolveWardrobeProvider(const std::string& id,int witch,WardrobeProviderOutfit& output,std::string& error){
+bool resolveWardrobeProvider(const std::string& id,int witch,WardrobeProviderOutfit& output,std::string& error,bool showClothes){
     if(witch<0||witch>5){error="Choose one supported witch.";return false;}
     std::lock_guard<std::mutex> lock(registryMutex);for(const auto& entry:outfits)if(entry.id==id&&entry.itemSlot.empty()){output=entry;if(!entry.available||entry.removed){error=entry.reason;return false;}
         if((entry.policyFlags&HA_REPLACE_BASE_UNDERWEAR)&&!underwearStatus(witch).ready){error="This outfit requires the native Base underwear visibility route.";return false;}
@@ -307,7 +307,7 @@ bool resolveWardrobeProvider(const std::string& id,int witch,WardrobeProviderOut
             if(found==entry.prefabStates.end()){error="The selected native outfit combination is unavailable.";return false;}
             output.prefab=found->prefab;
         }else for(const auto& control:entry.controls)if(control.flags==HA_PREFAB_VARIANT)output.prefab=control.options[valueFor(entry,control,witch)].prefab;
-        for(auto& part:output.visibilityParts){const auto& control=entry.controls[part.control];part.visible=valueFor(entry,control,witch)!=0&&!(hidden&&(control.flags&HA_FOLLOW_BASE_UNDERWEAR))&&!(nude&&(control.flags&HA_FOLLOW_OUTFIT_HIDE));}
+        for(auto& part:output.visibilityParts){const auto& control=entry.controls[part.control];part.visible=valueFor(entry,control,witch)!=0&&!(hidden&&(control.flags&HA_FOLLOW_BASE_UNDERWEAR))&&!(nude&&!showClothes&&(control.flags&HA_FOLLOW_OUTFIT_HIDE));}
         return true;}error="Outfit provider is not installed or registered.";return false;
 }
 bool readWardrobeControl(int witch,const std::string& outfit,const std::string& control,uint32_t& value,uint64_t& stamp){HA_ControlValue out{};out.size=sizeof out;if(getControl(witch,outfit.c_str(),control.c_str(),&out)!=HA_OK)return false;value=out.value;stamp=out.revision;return true;}

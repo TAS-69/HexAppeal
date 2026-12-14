@@ -27,6 +27,8 @@ Bind every clothing part that should disappear:
 
 These are placeholder engine keys. Supply your own real prefab, models and part keys. A material name or modelling object name is insufficient. Keep a complete body underneath; hiding clothing cannot rebuild skin that your outfit removes.
 
+From Hex Appeal 1.2.2 these parts stay visible while the player has the **[HA] Wardrobe** editor open on that witch, even with **Hide outfit** on, so the outfit can be seen while it's being edited. They hide again when the editor closes. Complete prefab states chosen through `native_controls` still follow **Hide outfit** in the editor.
+
 Keep bra/briefs controls linked with `follow_base_underwear: true`, on separate parts. Hide outfit leaves them alone. For full nudity, the player must also tick **Hide base bra & panties**. Clothing, underwear and colour choices retain their stored values while the matching override is active.
 
 If these pieces replace the normal base pair for this outfit, add top-level `replace_base_underwear: true`. The optional [base underwear policy](SDK-Base-Underwear-Policy.md) suppresses the normal pair only while Wardrobe owns this replacement. It does not alter the player's saved hide preference or suppress your linked custom pieces by itself.

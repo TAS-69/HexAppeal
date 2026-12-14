@@ -1,6 +1,10 @@
 #pragma once
 #include <Windows.h>
 #include <atomic>
+#include <map>
+#include <mutex>
+#include <string>
+#include <utility>
 #include <cstdint>
 #include <string_view>
 
@@ -51,6 +55,28 @@ inline std::atomic<const GameLayout*>& signatureGameLayout(){static std::atomic<
 // The animation upload's RVA once signature lookup found it (0 until then): pose_access.cpp reads from its code
 // where a model's parts are (uploadLayout).
 inline std::atomic<uintptr_t>& poseUploadAddress(){static std::atomic<uintptr_t> address{0};return address;}
+// Why signature lookup gave up on this build, for the dependency panel; set before the lookup is settled.
+inline std::string& gameLayoutIssue(){static std::string issue;return issue;}
+inline std::mutex& gameLearningMutex(){static std::mutex mutex;return mutex;}
+// The features that go without on this build, because an address they need wasn't found or the code there isn't the
+// checked one; each with its reason. An empty reason takes a feature off the list again.
+inline std::map<std::string,std::string>& gameFeaturesMissing(){static std::map<std::string,std::string> missing;return missing;}
+inline void setGameFeatureMissing(const std::string& feature,const std::string& reason){
+    std::lock_guard<std::mutex> lock(gameLearningMutex());
+    if(reason.empty())gameFeaturesMissing().erase(feature);else gameFeaturesMissing()[feature]=reason;
+}
+inline std::string gameLayoutMissing(){
+    std::lock_guard<std::mutex> lock(gameLearningMutex());std::string text;
+    for(const auto& [feature,reason]:gameFeaturesMissing())text+=(text.empty()?"":"; ")+feature+" ("+reason+")";
+    return text;
+}
+// What learning still lacks after minutes among characters, for the menu and the report; empty until then.
+inline std::string& gameLearningText(){static std::string text;return text;}
+inline void setGameLearningNote(std::string text){std::lock_guard<std::mutex> lock(gameLearningMutex());gameLearningText()=std::move(text);}
+inline std::string gameLearningNote(){std::lock_guard<std::mutex> lock(gameLearningMutex());return gameLearningText();}
+// What lookup is doing on an unlisted build, for the menu: 0 not needed, 1 reading the game's file, 2 learning its
+// classes from the running game.
+inline std::atomic<int>& gameLayoutStage(){static std::atomic<int> stage{0};return stage;}
 inline std::atomic<bool>& gameLayoutSettled(){static std::atomic<bool> settled{true};return settled;}
 // [Development] ForceSignatureLayout=1: ignore the table to test the lookup on a known build.
 inline std::atomic<bool>& ignoreGameLayoutTable(){static std::atomic<bool> ignore{false};return ignore;}
@@ -76,6 +102,19 @@ inline const GameLayout* loadedGameLayout(){
     return signatureGameLayout().load(std::memory_order_acquire);
 }
 
+// Why the features that need game addresses are off, in words for the player; empty when that isn't the reason.
+inline std::string gameFeatureIssue(){
+    if(loadedGameLayout())return {};
+    if(!gameLayoutSettled().load(std::memory_order_acquire)){
+        if(const auto note=gameLearningNote();!note.empty())
+            return "Hex Appeal is still learning this version of Crimson Desert. Not found yet: "+note+
+                ". It keeps trying, but if this stays with people around you, please send F9 > Log > Save report.";
+        return gameLayoutStage().load()==2?"Hex Appeal is learning this version of Crimson Desert. It takes up to a minute or two once you're in the world with other characters around.":
+            "Hex Appeal is checking this version of Crimson Desert.";
+    }
+    if(gameLayoutIssue().empty())return {};
+    return "Hex Appeal doesn't know this version of Crimson Desert yet, so shapes, outfits and underwear are off. Please send F9 > Log > Save report.";
+}
 // An unrecognised build gets an empty layout, never another build's
 // addresses: every address is 0, so identity checks fail and callers that
 // would call game code check loadedGameLayout() first.
@@ -89,7 +128,8 @@ inline bool checkedGameDigest(std::string_view digest){
     for(const auto& layout:layouts)if(digest==layout.digest)return true;
     return digest=="ea2d84d947521332b002359818960ffd97765f37b447503d8a1efad4040269c8"||  // Steam 2.06.00
         digest=="08d72c2b1a7c938c50ff17b328b7f6719ccf84cefd58c67ae8d0e68676a4f954"||         // Steam 2.06.01
-        digest=="9a3c2ea9edebd115a3bbeb5691d335d47c82fb864f604b0ed93129cf2b3acfe3";          // Steam, 10 December 2026 update
+        digest=="9a3c2ea9edebd115a3bbeb5691d335d47c82fb864f604b0ed93129cf2b3acfe3"||         // Steam, 10 December 2026 update
+        digest=="99663eedd467a04b4c79dc1bd250003c9be49e39043eba853052efdb0c4ada8b";          // Steam 2.07.01
 }
 // Steam 2.06.01 is found by code signature and was checked in game.
 inline constexpr bool steam20601(uint32_t stamp,uint32_t imageSize,uint32_t checksum){
@@ -99,6 +139,10 @@ inline constexpr bool steam20601(uint32_t stamp,uint32_t imageSize,uint32_t chec
 // checked in game with 1.2.1.
 inline constexpr bool steamUpdate20261210(uint32_t stamp,uint32_t imageSize,uint32_t checksum){
     return stamp==0x6b196c20&&imageSize==0x13ba7000&&checksum==0x136a3117;
+}
+// Steam 2.07.01 (11 December 2026), found the same way and checked in game.
+inline constexpr bool steam20701(uint32_t stamp,uint32_t imageSize,uint32_t checksum){
+    return stamp==0x6b1b65c1&&imageSize==0x1349d000&&checksum==0x12f92e0c;
 }
 
 // These accessors are used inside callers' guarded reads. Both formats store

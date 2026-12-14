@@ -6,7 +6,7 @@ With **[01] VENUS** selected for the witches, open **F9 → Settings → Skin to
 
 Hex Appeal checks the face, torso, collar and hands. When a witch uses a different colour texture for a skin region, Hex Appeal points that material at Damiane’s texture using a private prefab. This preserves the mounted geometry, normal maps, skeleton and outfit. Any makeup baked into a replacement colour comes with it. The **Log** tab reports when a region cannot be checked.
 
-The skin option was tested with DMM Runtime 1.3.1. It uses the current DMM mount, so changing the option requires only a game restart.
+The skin option was tested with DMM Runtime 1.3.1 and 1.4.2 (DMM 5.6). DMM 5.6 and newer need Hex Appeal 1.2.2 for it. It uses the current DMM mount, so changing the option requires only a game restart.
 
 Venus Body for Damiane, shared with the witches, already uses mounted replacements for the torso, collar and hands. If a skin pack recolours the torso consistently and leaves another region on a stock texture, Hex Appeal can use that colour change to prepare a private texture for the missing region. This works with supported block-compressed DDS textures and gives priority to explicit replacements. Private textures are generated on the player’s PC.
 

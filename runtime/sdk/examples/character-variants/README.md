@@ -18,11 +18,11 @@ When using the source checkout, run the root `tools/package_character_addon.py` 
 - In the `character` row, give the display name, numeric game record ID, exact internal record name and full appearance path.
 - In the `#variant` row, the last column refers back to the main record's ID. Enter the variant's own numeric key and internal name. This joins the records only where they share the same appearance and equipment catalogue.
 - List the stock prefabs under `default` on the main record. `[CD] Vanilla` uses this outfit. **Follow game** restores the outfit captured for each live record.
-- Set the minimum core to 1.1.3 for multi-record sharing. A variant uses one of the 24 supported add-on records even when it shares an F9 entry.
+- Set the minimum core to 1.1.3 for multi-record sharing. A variant uses one of the 249 add-on records even when it shares an F9 entry.
 
 ## Try it in game
 
-Use Hex Appeal 1.1.3 with one body option. Disable the regular Rucchia pack when mounting the example since both claim the same game records. Import the example under DMM's Mods tab, enable it, mount and restart.
+Use Hex Appeal 1.1.3 or later with one body option. Disable the regular Rucchia pack when mounting the example since both claim the same game records. Import the example under DMM's Mods tab, enable it, mount and restart.
 
 1. Open **F9 → Settings → Character patches**. The example should report two valid records.
 2. With both records loaded, select Rucchia in F9. With **Combine instances** ticked, a preview or saved outfit applies to both. Cancel returns each to what she wore when the preview began.

@@ -263,6 +263,17 @@ bool isOwnModContent(const std::filesystem::path& path) {
     std::error_code ec;const auto canonical=fs::weakly_canonical(path,ec);const auto& candidate=ec?path:canonical;
     for(const auto& part:candidate){const auto name=lower(part.u8string());if(name=="hex appeal"||name=="hexappeal"||name.rfind("hex appeal -",0)==0)return true;}return false;
 }
+fs::path pluginFile(const fs::path& bin,const wchar_t* name){
+    if(const auto module=GetModuleHandleW(name)){
+        wchar_t path[32768]{};const auto length=GetModuleFileNameW(module,path,32768);
+        if(length&&length<32768)return path;
+    }
+    for(const auto* folder:{L"",L"plugins",L"scripts",L"update"}){
+        const auto candidate=*folder?bin/folder/name:bin/name;
+        if(regular(candidate))return candidate;
+    }
+    return bin/name;
+}
 DependencyStatus inspectDependencies(const fs::path& game,const DependencyPaths& paths) {
     DependencyStatus result;result.scanned=true;const auto base=absolute(game,game);
     const auto nativeFile=[&](const fs::path& path,const char* hash,const char* label){DependencyFile file;file.path=path;file.valid=readableDependency(path);const auto digest=file.valid?sha256(path,true):std::string{};const std::string_view name=label;file.verified=file.valid&&((hash&&digest==hash)||(name=="Crimson Desert"&&checkedGameDigest(digest))||(name=="Character Creator"&&verifiedCreatorVersion(digest))||
@@ -274,9 +285,9 @@ DependencyStatus inspectDependencies(const fs::path& game,const DependencyPaths&
                                             digest=="f7d4011e6273159a2830b98dff290d2a1cf2477859fe6da3bdf63991bcd4dd16")));  // and 1.0.3
         file.detail=!file.valid?std::string(label)+" is not installed or its file is unreadable.":file.verified?"Verified installed version":unverifiedDependency(label);return file;};
     result.game=nativeFile(base/L"bin64/CrimsonDesert.exe",nullptr,"Crimson Desert");
-    result.instant=nativeFile(base/L"bin64/InstantSurgery.asi","92d7cab4e244004ea433d1079c42288a985627fce9cb585844030282e591f009","Instant Surgery");
-    result.physics=nativeFile(base/L"bin64/BodyPhysics.asi","6ed64a5136b3fd8a36fc1a3fcd02e62e102e7d0915f1c184daabd31c588db524","Two Reasons Body Physics");
-    result.creator=nativeFile(base/L"bin64/CharacterCreator.asi","de9b8b3acf79dce35d219cc9daf2f1daf7f6e482950cab389fc2dd4b8f236b32","Character Creator");
+    result.instant=nativeFile(pluginFile(base/L"bin64",L"InstantSurgery.asi"),"92d7cab4e244004ea433d1079c42288a985627fce9cb585844030282e591f009","Instant Surgery");
+    result.physics=nativeFile(pluginFile(base/L"bin64",L"BodyPhysics.asi"),"6ed64a5136b3fd8a36fc1a3fcd02e62e102e7d0915f1c184daabd31c588db524","Two Reasons Body Physics");
+    result.creator=nativeFile(pluginFile(base/L"bin64",L"CharacterCreator.asi"),"de9b8b3acf79dce35d219cc9daf2f1daf7f6e482950cab389fc2dd4b8f236b32","Character Creator");
     auto configs=paths.managerConfig.empty()?configCandidates(base):std::vector<fs::path>{absolute(paths.managerConfig,base)};
     for(const auto& config:configs){const auto text=readText(config);if(text.empty())continue;const auto configuredGame=property(text,"gamePath"),mods=property(text,"modsPath");
         if(!configuredGame.empty()&&lower(absolute(fs::u8path(configuredGame),config.parent_path()).u8string())!=lower(base.u8string()))continue;
@@ -285,6 +296,10 @@ DependencyStatus inspectDependencies(const fs::path& game,const DependencyPaths&
     if(!paths.modsDirectory.empty())result.searchRoots.insert(result.searchRoots.begin(),absolute(paths.modsDirectory,base));
     result.searchRoots.push_back(base/L"nexus_downloads/dmm_update/mods");result.searchRoots.push_back(base/L"mods");
     auto storage=result.searchRoots;
+    // Instant Surgery keeps its presets beside its own file.
+    if(const auto surgery=result.instant.path.parent_path();surgery!=base/L"bin64"){
+        result.searchRoots.push_back(surgery/L"InstantSurgery/Outfits");result.searchRoots.push_back(surgery/L"InstantSurgery");
+    }
     result.searchRoots.push_back(base/L"bin64/InstantSurgery/Outfits");result.searchRoots.push_back(base/L"bin64/InstantSurgery");
     result.searchRoots.push_back(base/L"InstantSurgery/Outfits");result.searchRoots.push_back(base/L"InstantSurgery");result.searchRoots.push_back(base/L"bin64");
     wchar_t local[32768]{};const auto localLength=GetEnvironmentVariableW(L"LOCALAPPDATA",local,32768);

@@ -204,5 +204,15 @@ int main(){
     check(VirtualFree(released,4096,MEM_DECOMMIT)!=0,"decommit the old actor page");
     check(hex::canDiscardWardrobeInstance(freed,base,30001,true),"a decommitted actor has no live renderer mask to restore");
     check(VirtualFree(released,0,MEM_RELEASE)!=0,"release the actor test allocation");
+    // Hide outfit on, outfit changed, Hide outfit off: the new part has the old one's key and must be shown again.
+    {
+        hex::HiddenPartKeys keys;keys.attach(0x1000);keys.add(7);keys.add(9);
+        check(keys.owns(7)&&keys.release({7,8},{7}).empty(),"a part key stays hidden while the part that has it now is to be hidden");
+        const auto shown=keys.release({7,8},{});
+        check(shown.size()==1&&shown[0]==7,"a key switched off for a replaced part is shown for the part that has it now");
+        keys.erase(7);check(keys.release({7,8,9},{}).size()==1&&!keys.owns(7),"a shown key is forgotten, one not worn yet is kept");
+        keys.attach(0x1000);check(keys.owns(9),"the same renderer keeps its keys");
+        keys.attach(0x2000);check(keys.empty(),"another renderer starts with nothing hidden");
+    }
     std::puts("PASS: exact wardrobe instance and visibility ownership, scene/wrapper replacement, and 72 retired outfit owners with live-owner preservation.");
 }

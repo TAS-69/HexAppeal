@@ -1,6 +1,6 @@
 # Character add-ons
 
-My character packs add NPCs to Hex Appeal’s Shape and Wardrobe. They follow your VENUS or Vanilla body choice. Download the optional packs from the `packs/` folder in the [1.2.1 Release Bundle](https://github.com/TAS-69/HexAppeal/releases/tag/v1.2.1). They are unchanged from 1.1.3.
+My character packs add NPCs to Hex Appeal’s Shape and Wardrobe. They follow your VENUS or Vanilla body choice. Download the optional packs from the `packs/` folder in the [1.2.2 Release Bundle](https://github.com/TAS-69/HexAppeal/releases/tag/v1.2.2). They are unchanged from 1.1.3.
 
 | Pack | Version | Minimum Hex Appeal | Game records |
 | --- | --- | --- | --- |
@@ -19,6 +19,6 @@ My character packs add NPCs to Hex Appeal’s Shape and Wardrobe. They follow yo
 
 Naira and Rucchia have **Combine instances** beside the character picker. While checked, their loaded records share edits. **Cancel** restores each previewed record’s previous outfit, and **Follow game** restores each record’s own game outfit. Untick **Combine instances** to edit each record separately.
 
-The roster holds 250 add-on records alongside the six built-in characters. Each independent character or alternate game record uses a slot. Your pack checkbox choices and customisations are kept when you update.
+The roster holds 249 add-on records alongside the six witches and Hexe Marie. Each independent character or alternate game record uses a slot. Your pack checkbox choices and customisations are kept when you update.
 
 To build a pack, see the [manifest guide](../character-addons.md) and the [Rucchia and Stranger example](../../runtime/sdk/examples/character-variants/README.md).

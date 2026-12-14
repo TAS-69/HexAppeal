@@ -196,7 +196,10 @@ OutfitVisibilityCalls visibilityCalls(){return {namedKeyGuard,currentGuard,chang
 }
 bool initializeUnderwear(WardrobeActorObserved observe,std::string& error) {
     const auto fail=[&](const std::string& message){error=message;Runtime::get().reportCompatibility(Feature::Underwear,CompatibilityState::Blocked,message);std::lock_guard<std::mutex> lock(statusMutex);status=message;return false;};
-    if(!loadedGameLayout())return fail("This Crimson Desert build has no checked underwear route.");
+    if(!loadedGameLayout()){
+        const auto unsupported=gameFeatureIssue();
+        return fail(unsupported.empty()?"This Crimson Desert build has no checked underwear route.":unsupported);
+    }
     auto* game=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
     static const unsigned char showBytes[]={0x48,0x83,0xec,0x68,0x8b,0x02,0x4c,0x8d,0x44,0x24,0x40,0x45,0x33,0xd2};
     static const unsigned char showTail[]={0x24,0x40,0x41,0x8b,0xd2,0x4c,0x8b,0xc9,0x83,0xfa,0x01,0x74,0x34};

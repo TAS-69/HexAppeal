@@ -13,7 +13,9 @@ struct DependencyPaths {
     std::filesystem::path managerConfig,modsDirectory,manifest,hexPreset,venusBody,legacyOutfitSource;
 };
 // liveChecked: not a checked file, but its interface passed Hex Appeal's live checks on this install.
-struct DependencyFile {bool valid=false;std::filesystem::path path;std::string detail;bool verified=false,liveChecked=false;};
+// Where a plugin is: its loaded file, else bin64 or one of the folders ASI loaders also read, else where it would be.
+std::filesystem::path pluginFile(const std::filesystem::path& bin,const wchar_t* name);
+struct DependencyFile {bool valid=false;std::filesystem::path path;std::string detail;bool verified=false,liveChecked=false;bool checking=false;};  // checking: still being worked out, no warning
 struct MountedRoute {std::string resource,sourceName;std::filesystem::path sourceFile;};
 struct MountedBodyIssue {int witch;std::string resource,reason;bool knownBody=false;};
 struct DependencyStatus {

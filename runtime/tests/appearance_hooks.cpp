@@ -1,11 +1,60 @@
 #include "appearance_hooks.h"
+#include "dmm_runtime_layout.h"
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <initializer_list>
+#include <iterator>
+#include <vector>
 #include <cstdio>
 #include <cstdlib>
 
 static void check(bool condition,const char* name){if(!condition){std::fprintf(stderr,"FAIL: %s\n",name);std::exit(1);}}
 __declspec(noinline) static int destination(int value){return value+37;}
 static void jump(unsigned char* from,const void* target){std::memset(from,0x90,16);from[0]=0xff;from[1]=0x25;std::memset(from+2,0,4);std::memcpy(from+6,&target,sizeof target);}
-int main(){
+// A runtime file with the lookup, its caller and the reader's setup at given places, the way DMM's compiler writes them.
+static std::vector<unsigned char> dmmFile(uint32_t lookup,uint32_t caller,uint32_t setup,uint32_t tables){
+    std::vector<unsigned char> file(0x400+0x4000,0xcc);
+    const auto put=[&](size_t at,std::initializer_list<int> bytes){for(const int b:bytes)file[at++]=static_cast<unsigned char>(b);};
+    const auto word=[&](size_t at,uint32_t value){std::memcpy(file.data()+at,&value,4);};
+    const auto code=[](uint32_t rva){return size_t(rva)-0x1000+0x400;};
+    const auto disp=[&](uint32_t operand,uint32_t target){word(code(operand),target-(operand+4));};
+    std::fill(file.begin(),file.begin()+0x400,static_cast<unsigned char>(0));
+    put(0,{0x4d,0x5a});word(0x3c,0x80);word(0x80,0x4550);put(0x84,{0x64,0x86,1,0});put(0x94,{0xf0,0});
+    const size_t row=0x80+24+0xf0;word(row+8,0x4000);word(row+12,0x1000);word(row+16,0x4000);word(row+20,0x400);word(row+36,0x60000020);
+    put(code(lookup),{0x48,0x81,0xec,0x88,0,0,0,0x48,0x8b,0x05,1,2,3,4,0x48,0x33,0xc4,0x48,0x89,0x44,0x24,0x50,0xe8,5,6,0,0,0x48,0x85,0xc0,0x0f,0x84});
+    put(code(lookup+0xc2),{0x48,0x23,0xca,0x4c,0x8b,0x3d,0,0,0,0,0x48,0x03,0xc9});disp(lookup+0xc8,tables+0x430);
+    put(code(caller),{0x40,0x53,0x48,0x83,0xec,0x20,0x48,0x8b,0xca,0x49,0x8b,0xd8,0xe8,0,0,0,0,0x48,0x85,0xc0,0x74,0x18,0x48,0x8b,0x00});disp(caller+13,lookup);
+    put(code(caller+0x40),{0x40,0x53,0x48,0x83,0xec,0x20,0x48,0x8b,0xca,0x49,0x8b,0xd8,0xe8,0,0,0,0,0x48,0x85,0xc0,0x74,0x18,0x48,0x8b,0x40,0x08});disp(caller+0x4d,lookup);
+    put(code(setup),{0x48,0x8d,0x05,0,0,0,0,0x48,0x89,0x05,0,0,0,0});disp(setup+3,tables);disp(setup+10,tables+0x168);
+    return file;
+}
+static void checkDmmLayout(){
+    hex::DmmLayout layout{};
+    auto file=dmmFile(0x2240,0x24a0,0x3300,0x9000);
+    check(hex::findDmmLayout(file,layout),"DMM's file lookup is found by its code");
+    check(layout.lookup==0x2240&&layout.pathReturn==0x24b1&&layout.fileCount==0x9438&&layout.looseReader==0x9168&&layout.looseTable==0x9000&&
+        layout.lookupPrefix[0]==0x48&&layout.lookupPrefix[10]==1,"every position is read from the code around it");
+    file[size_t(0x2240)-0x1000+0x400]=0x90;
+    check(!hex::findDmmLayout(file,layout),"a runtime without the known lookup is refused");
+    file=dmmFile(0x2240,0x24a0,0x3300,0x9000);
+    std::copy_n(file.begin()+0x1640,32,file.begin()+0x3400);
+    check(!hex::findDmmLayout(file,layout),"two lookups are refused");
+    file=dmmFile(0x2240,0x24a0,0x3300,0x9000);
+    file[0x1640+23]=0x35;  // the helper it calls moved
+    check(hex::findDmmLayout(file,layout)&&layout.lookupTail[7]==0x35&&layout.lookupTail[8]==6&&layout.lookupTail[15]==0x84,"the call inside the lookup may change its distance");
+    check(!hex::findDmmLayout({},layout)&&!hex::findDmmLayout(std::vector<unsigned char>(0x300,0x4d),layout),"a file that isn't a plugin is refused");
+}
+int main(int argc,char** argv){
+    checkDmmLayout();
+    if(argc>1){
+        std::ifstream input(argv[1],std::ios::binary);
+        const std::vector<unsigned char> file((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());
+        hex::DmmLayout found{};
+        check(hex::findDmmLayout(file,found),"the given DmmRuntime.asi has the known lookup code");
+        std::printf("DmmRuntime: lookup %zx, path return %zx, files %zx, reader %zx, table %zx.\n",
+            found.lookup,found.pathReturn,found.fileCount,found.looseReader,found.looseTable);
+    }
     using namespace hex::appearance;
     check(versionWarning("Character Creator","de9b8b3acf79dce35d219cc9daf2f1daf7f6e482950cab389fc2dd4b8f236b32").empty(),"previously verified Character Creator remains recognized");
     check(versionWarning("Character Creator","9d78133641350e0776667efba765538c72cf37620a69f58cd8d9f8c44843f42b").empty(),"live-checked Character Creator 9.1.41 is recognized");

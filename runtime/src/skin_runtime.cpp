@@ -1,5 +1,6 @@
 #include "skin_runtime.h"
 #include "skin_tone.h"
+#include "dmm_runtime_layout.h"
 #include "character_addons.h"
 #include "runtime.h"
 #include "native_interface.h"
@@ -30,11 +31,6 @@ struct DmmPath {
 };
 static_assert(sizeof(DmmPath)==24&&sizeof(DmmFile)==16);
 using Lookup=const DmmFile*(*)(const void*);
-struct DmmLayout {
-    const char* digest;
-    size_t lookup,pathReturn,fileCount,looseReader,looseTable;
-    unsigned char lookupPrefix[16];
-};
 constexpr DmmLayout dmmLayouts[]{
     {"ec0929a7d4697249020ae09704fb96aebdce4db4b201049598045224ec4261af",0x9240,0x94b1,0x527f0,0x52420,0x52348,
      {0x48,0x81,0xec,0x88,0,0,0,0x48,0x8b,0x05,0x72,0x7e,0x04,0,0x48,0x33}},
@@ -43,8 +39,10 @@ constexpr DmmLayout dmmLayouts[]{
     // DMM 5.5.0's runtime: the same lookup code and data offsets as the row above.
     {"9fd83cb6aa81d0e3d62f3f5fe4083f8574ac5de33a6bf00c3877251a644c1ccc",0x9400,0x9671,0x52850,0x52580,0x52418,
      {0x48,0x81,0xec,0x88,0,0,0,0x48,0x8b,0x05,0xf2,0x7c,0x04,0,0x48,0x33}},
+    // DmmRuntime 1.4.2, which came with DMM 5.6 (10 December 2026).
+    {"24492c923cf2e64f6868b1911705da7f424ea05fd3f3f3c203bb1fc678b84a16",0x9c90,0x9f01,0x54850,0x54580,0x54418,
+     {0x48,0x81,0xec,0x88,0,0,0,0x48,0x8b,0x05,0x62,0x94,0x04,0,0x48,0x33}},
 };
-constexpr unsigned char lookupTail[]{0xc4,0x48,0x89,0x44,0x24,0x50,0xe8,0x05,0x06,0,0,0x48,0x85,0xc0,0x0f,0x84};
 
 struct CachedFile {
     std::unique_ptr<unsigned char[]> path;
@@ -185,9 +183,9 @@ CachedFile cacheFile(const fs::path& directory,const std::string& route,const st
 DWORD WINAPI prepare(LPVOID location){
     auto& runtime=*static_cast<Runtime*>(location);
     try{
-        const auto game=runtime.folder.parent_path();
+        const auto game=runtime.binFolder().parent_path();
         auto manifest=runtime.configuredDependencyPaths().manifest;
-        if(manifest.empty())manifest=runtime.folder/L"dmm/manifest.tsv";
+        if(manifest.empty())manifest=runtime.binFolder()/L"dmm/manifest.tsv";
         else if(manifest.is_relative())manifest=game/manifest;
         bool known=false;
         std::string warning;
@@ -236,14 +234,22 @@ DWORD WINAPI prepare(LPVOID location){
         const auto lookupReady=[&](const DmmLayout& layout){
             auto* entry=reinterpret_cast<void*>(base+layout.lookup);
             return executablePluginFunction(module,entry)&&
-                appearance::checkedGameEntry(entry,layout.lookupPrefix,16,lookupTail)!=appearance::GameEntry::Unavailable;
+                appearance::checkedGameEntry(entry,layout.lookupPrefix,16,layout.lookupTail)!=appearance::GameEntry::Unavailable;
         };
+        DmmLayout found{};
         const DmmLayout* layout=nullptr;
         for(const auto& candidate:dmmLayouts)
             if(digest==candidate.digest){layout=&candidate;break;}
         if(!layout){
             LOG("Unverified DMM runtime version. Checking the mounted skin file records.");
-            for(const auto& candidate:dmmLayouts){
+            // Its own code says where everything is. A row below is only a fallback: another version can have the same
+            // lookup at the same place and its tables elsewhere.
+            std::ifstream input(modulePath,std::ios::binary);
+            const std::vector<unsigned char> file((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());
+            if(findDmmLayout(file,found)&&lookupReady(found)){
+                layout=&found;
+                LOG("DMM's mounted file lookup was found by its code (%zx, files %zx, reader %zx).",found.lookup,found.fileCount,found.looseReader);
+            }else for(const auto& candidate:dmmLayouts){
                 if(!lookupReady(candidate))continue;
                 // Rows for different runtime versions can share one layout; only a different one is ambiguous.
                 if(layout&&layout->lookup==candidate.lookup&&layout->pathReturn==candidate.pathReturn&&layout->fileCount==candidate.fileCount&&
@@ -312,6 +318,9 @@ DWORD WINAPI prepare(LPVOID location){
             throw std::runtime_error(issue);
         }
         overlay.release();
+        if(!addonPlan.appearances.empty())
+            LOG_OK("Character add-ons: %zu characters' files are served with %s body through DMM.",addonPlan.appearances.size(),
+                addonPlan.venus?"the VENUS":"Damiane's original");
         runtime.skinTonePrepared=static_cast<unsigned>(plan.appearances.size()+plan.tones.size());
         if(!plan.appearances.empty())
             LOG_OK("Skin tone: prepared %zu witch appearances and %zu private body prefabs.",

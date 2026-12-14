@@ -559,7 +559,9 @@ bool installGamePoseUpload(){
     const auto observed=appearance::checkedGameEntry(entry,head,28,tail);
     const bool surgeryFirst=surgeryLayout().discovered&&observed==appearance::GameEntry::Detoured&&
         appearance::knownJumpTo(entry,L"InstantSurgery.asi");
+    if(observed==appearance::GameEntry::Unavailable)setGameFeatureMissing("Shape and Weight","poseUpload's code differs");
     if(observed!=appearance::GameEntry::Stock&&!surgeryFirst)return false;
+    setGameFeatureMissing("Shape and Weight",{});
     if(MH_CreateHook(entry,reinterpret_cast<void*>(&updateGameUpload),reinterpret_cast<void**>(&originalGameUpload))!=MH_OK)return false;
     if(MH_EnableHook(entry)!=MH_OK){MH_RemoveHook(entry);return false;}
     LOG("Hex Appeal attached directly to the checked 2.06 animation upload%s. Instant Surgery supplies the shaping engine.",surgeryFirst?" after Instant Surgery":"");
@@ -615,19 +617,37 @@ int observedPhysicsPose(void* context,void* skeleton,const PoseMatrix* source,Po
     return result;
 }
 DWORD WINAPI worker(void*) {
+    // The files can be checked before the game's addresses are known, so the menu doesn't ask for files that are there.
+    // Scanned again when a path changes; only the text is refreshed when the lookup gets further.
+    {
+        auto& runtime=Runtime::get();DependencyStatus early;std::string shown;bool scanned=false;
+        auto revision=runtime.dependencyRevision.load();
+        while(!gameLayoutSettled().load(std::memory_order_acquire)){
+            const auto wanted=runtime.dependencyRevision.load();
+            const auto text=gameFeatureIssue();
+            if(!scanned||wanted!=revision||text!=shown)try{
+                const bool scan=!scanned||wanted!=revision;
+                scanned=true;revision=wanted;shown=text;
+                if(scan)early=inspectDependencies(runtime.binFolder().parent_path(),runtime.configuredDependencyPaths());
+                if(early.game.valid&&(early.game.checking||!early.game.verified)&&!text.empty()){early.game.checking=true;early.game.detail=text;}
+                runtime.publishDependencies(early);
+            }catch(...){}
+            Sleep(250);
+        }
+    }
     waitForGameLayout();  // on a build missing from the table, until signature lookup finishes
     auto& r=Runtime::get();auto& s=state();r.providerFactory=&factory;
     s.dependenciesControlled=true;
-    const bool allowNpcWrites=GetPrivateProfileIntW(L"Development",L"EnableNpcWrites",0,(r.folder/L"HexAppeal.ini").c_str())!=0;
+    const bool allowNpcWrites=GetPrivateProfileIntW(L"Development",L"EnableNpcWrites",1,r.iniFile().c_str())!=0;
     s.allowWrites=allowNpcWrites;
-    const bool tracePhysics=GetPrivateProfileIntW(L"Development",L"TracePhysicsRoute",0,(r.folder/L"HexAppeal.ini").c_str())!=0;
+    const bool tracePhysics=GetPrivateProfileIntW(L"Development",L"TracePhysicsRoute",0,r.iniFile().c_str())!=0;
     const bool checkPhysics=s.allowWrites||tracePhysics;
-    if(!r.profiles.empty()&&GetPrivateProfileIntW(L"Development",L"DumpObservedPoses",0,(r.folder/L"HexAppeal.ini").c_str())) {
+    if(!r.profiles.empty()&&GetPrivateProfileIntW(L"Development",L"DumpObservedPoses",0,r.iniFile().c_str())) {
         s.observations=r.profiles.parent_path()/L"observations"/std::to_wstring(GetCurrentProcessId());
         std::error_code ec;std::filesystem::create_directories(s.observations,ec);
         if(ec)s.observations.clear();
     }
-    const auto game=r.folder.parent_path();
+    const auto game=r.binFolder().parent_path();
     waitForGameLayout();
     bool gamePoseUpload=false;
     std::string error,hexError,hexWarning;DependencyStatus dependencies;uint64_t scannedRevision=0;DWORD scannedAt=0;bool engineBound=false;std::filesystem::path loadedPreset;std::string loadedPresetHash;
@@ -642,7 +662,19 @@ DWORD WINAPI worker(void*) {
         scannedAt=now;scannedRevision=revision;
         try {dependencies=inspectDependencies(game,r.configuredDependencyPaths());}
         catch(...){dependencies={};dependencies.scanned=true;dependencies.bodyDetail="Dependency detection failed. Check the paths in Settings.";}
-        // A version that is not on the checked list but passes the live interface checks is shown as compatible.
+        // A version that is not on the checked list but passes the live interface checks is shown as compatible. For the
+        // game itself that means every address was found by signature, and every class learned where it has no RTTI.
+        if(dependencies.game.valid&&!dependencies.game.verified){
+            if(layoutReady&&!gameLayoutMissing().empty())
+                dependencies.game.detail="Hex Appeal runs on this version of Crimson Desert, but couldn't find what these need: "+gameLayoutMissing()+
+                    ". Everything else works. Please send F9 > Log > Save report.";
+            else if(layoutReady){
+                dependencies.game.verified=dependencies.game.liveChecked=true;
+                dependencies.game.detail="Compatible: Hex Appeal found and checked every game address it needs in this version.";
+            }else dependencies.game.detail="Hex Appeal doesn't know this version of Crimson Desert yet: it stopped at "+
+                (gameLayoutIssue().empty()?std::string("an address it needs"):gameLayoutIssue())+
+                ". Shape, Weight and Wardrobe stay off until Hex Appeal is updated. Please send F9 > Log > Save report.";
+        }
         if(dependencies.instant.valid&&!dependencies.instant.verified&&engineBound&&s.module){
             dependencies.instant.verified=dependencies.instant.liveChecked=true;
             dependencies.instant.detail="Compatible: this version passed Hex Appeal's live checks of Instant Surgery's shaping interface.";
@@ -651,13 +683,18 @@ DWORD WINAPI worker(void*) {
             dependencies.physics.verified=dependencies.physics.liveChecked=true;
             dependencies.physics.detail="Compatible: this version takes Hex Appeal's shapes before physics.";
         }
+        if(dependencies.creator.valid&&!dependencies.creator.verified&&r.featureCompatibility(Feature::Wardrobe).state==CompatibilityState::Ready&&
+           r.featureCompatibility(Feature::Underwear).state==CompatibilityState::Ready){
+            dependencies.creator.verified=dependencies.creator.liveChecked=true;
+            dependencies.creator.detail="Compatible: Hex Appeal's outfit and underwear checks passed with this version loaded.";
+        }
         const bool oldHex=r.hexAvailable.load(),oldShape=r.shapingAvailable.load();
         bool hexReady=false,presetLoaded=false;hexError.clear();
         {std::lock_guard<std::mutex> engineLock(s.engineMutex);
             if(engineBound&&dependencies.hex.valid){
                 const auto digest=sha256(dependencies.hex.path);
                 if(loadedPreset==dependencies.hex.path&&loadedPresetHash==digest)hexReady=true;
-                else if(s.engine.readHex(dependencies.hex.path,hexError,&hexWarning)){loadedPreset=dependencies.hex.path;loadedPresetHash=digest;hexReady=presetLoaded=true;LOG("Using external Instant Surgery preset: %ls.",loadedPreset.c_str());}
+                else if(s.engine.readHex(dependencies.hex.path,hexError,&hexWarning)){loadedPreset=dependencies.hex.path;loadedPresetHash=digest;hexReady=presetLoaded=true;LOG("Using external Instant Surgery preset: %s.",loadedPreset.u8string().c_str());}
             }
             if(!hexReady){s.engine.forgetHex();loadedPreset.clear();loadedPresetHash.clear();hexWarning.clear();}
         }
@@ -826,7 +863,7 @@ DWORD WINAPI worker(void*) {
     }
 }
 }
-void startNpcRuntime(){const auto& r=Runtime::get();if(!GetPrivateProfileIntW(L"Development",L"ObserveNpcUploads",0,(r.folder/L"HexAppeal.ini").c_str()))return;const auto thread=CreateThread(nullptr,0,worker,nullptr,0,nullptr);if(thread)CloseHandle(thread);else LOG_ERR("Windows could not start the shaping worker.");}
+void startNpcRuntime(){const auto& r=Runtime::get();if(!GetPrivateProfileIntW(L"Development",L"ObserveNpcUploads",1,r.iniFile().c_str()))return;const auto thread=CreateThread(nullptr,0,worker,nullptr,0,nullptr);if(thread)CloseHandle(thread);else LOG_ERR("Windows could not start the shaping worker.");}
 #ifdef HEX_NPC_RUNTIME_TESTS
 namespace {
 void* fixtureContextActor(void* context){return context;}

@@ -20,6 +20,6 @@ Both are separate from the pad and from each other. **Shortest height with maxim
 
 Each witch, and Hexe Marie, has a profile. **Copy / Paste** transfers shape and proportions. **Reset** returns to the selected baseline with neutral proportions. All witches applies the edit to every profile; mixed choices can be shown when profiles differ.
 
-**Saved / active** means the native body/outfit upload was acknowledged. **Saved / waiting** means the choice is stored and waiting for its witch, dependency or upload. Rapid edits are combined so the final choice is retained. Saved shapes restore when supported actors load, including after a restart.
+**Saved / active** means the native body/outfit upload was acknowledged. **Saved / waiting** means the choice is stored and waiting for its witch, dependency or upload. **Learning this game version** means Hex Appeal is still finding its way around a new version of the game; your edits are stored and apply when it's done. Rapid edits are combined so the final choice is retained. Saved shapes restore when supported actors load, including after a restart.
 
 Compatible clothing follows the coordinated pose deformation. The separate default-outfit refits are a static fit to Venus Body for Damiane. This does not regenerate arbitrary cloth meshes or guarantee a perfect fit for every outfit.

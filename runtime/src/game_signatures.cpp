@@ -53,9 +53,11 @@ constexpr Signature expandedRecordSignatures[]={
 // where the field's own signature finds nothing. Made against that build's executable on disk.
 constexpr Signature laterRequiredSignatures[]={
     // The character table, read the way the build's code reads it for an actor's record (actor + 0x68, + 0x20, + 0x30).
-    {"characterInfo",Method::Reference,Expect::Writable,false,"48 8B 0D ?? ?? ?? ?? 48 8B 50 68 48 8B 42 20 0F B7 50 30 E8 ?? ?? ?? ?? 48 8B 0D 00",0,3,7,nullptr,0},
+    // Nine places read it so; a reference is accepted when every match names the same address. 1.2.1 told them apart by
+    // the first byte of the next load's displacement, which only Steam's link has (the Epic Games Store's does not).
+    {"characterInfo",Method::Reference,Expect::Writable,false,"48 8B 0D ?? ?? ?? ?? 48 8B 50 68 48 8B 42 20 0F B7 50 30 E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 85 C0 48 0F 45 C8",0,3,7,nullptr,0},
     // The interaction records, by their keyed lookup (the table's index moved to + 0x58).
-    {"ia_records",Method::Reference,Expect::Writable,false,"48 8B 1D ?? ?? ?? ?? 83 7B 5C 00 0F 84 17 F8 FF FF 44",0,3,7,nullptr,0},
+    {"ia_records",Method::Reference,Expect::Writable,false,"48 8B 1D ?? ?? ?? ?? 83 7B 5C 00 0F 84 ?? ?? ?? ?? 44 8B 43 58 45 85 C0 0F 84 ?? ?? ?? ?? 33 D2 8B 4C 24 60 8B C1 41 F7 F0 44 8B D2 49 C1 E2 08 4C 03 53 68",0,3,7,nullptr,0},
     {"ia_focus1",Method::Code,Expect::Code,false,"E8 ?? ?? ?? ?? 90 48 8B 8D D0 0E 00 00 48 8B 01 B2 01 FF 50 20 83 7D 68 00 74 31 48 8D 45 60",5,0,0,nullptr,0},
     // The skinned mesh's class, set by its constructor at + 0x28 as before (checked in game: control + 0x130 ->
     // renderer -> table + 8 is this class, its + 0x40 the skin global, its node + 0x50 back at the table).
@@ -218,6 +220,32 @@ struct Resolver{
         if(total==0){why="pattern not found";return false;}
         return true;
     }
+    // A reference may match in several places as long as every one names the same address: the same field read the same
+    // way. One that names another address makes it ambiguous.
+    bool reference(const Signature& sig,uint32_t& rva,std::string& why){
+        Pattern p;if(!parse(sig.pattern,p)){why="malformed pattern";return false;}
+        if(!counted){for(const auto& s:image.sections)if(s.code)countBytes(image.base+s.rva,s.size,frequency.data());counted=true;}
+        chooseKey(p,frequency);
+        int total=0;
+        for(const auto& s:image.sections){
+            if(!s.code)continue;
+            size_t from=0;
+            while(from<s.size){
+                size_t at=0;const int n=scanRaw(image.base+s.rva+from,s.size-from,&p,&at,1);
+                if(n<0){why="unreadable code";return false;}
+                if(!n)break;
+                const uint32_t match=s.rva+uint32_t(from+at);
+                int32_t disp=0;if(!readRaw(image.base+match+sig.disp,&disp,4)){why="unreadable reference";return false;}
+                const auto target=uint32_t(int64_t(match)+sig.end+disp);
+                if(total&&target!=rva){why="pattern matches more than once and the matches disagree";return false;}
+                rva=target;
+                if(++total>64){why="pattern matches too often";return false;}
+                from+=at+1;
+            }
+        }
+        if(!total){why="pattern not found";return false;}
+        return true;
+    }
     bool rtti(const char* name,uint32_t& vtable,std::string& why){
         // Type descriptor: 16 bytes before its NUL-terminated name, first field in the image.
         Pattern p;const size_t length=std::strlen(name)+1;
@@ -266,10 +294,8 @@ struct Resolver{
         case Method::Code:{
             uint32_t match=0;if(!unique(sig.pattern,match,why))return false;
             rva=match+uint32_t(sig.offset);break;}
-        case Method::Reference:{
-            uint32_t match=0;if(!unique(sig.pattern,match,why))return false;
-            int32_t disp=0;if(!readRaw(image.base+match+sig.disp,&disp,4)){why="unreadable reference";return false;}
-            rva=uint32_t(int64_t(match)+sig.end+disp);break;}
+        case Method::Reference:
+            if(!reference(sig,rva,why))return false;break;
         case Method::Rtti:
             if(!rtti(sig.rtti,rva,why))return false;break;
         case Method::Slot:{
@@ -405,20 +431,56 @@ SignatureResult scanGameFile(const Image& loaded){
     return result;
 }
 
-// Game build 6b196c20 has no RTTI for the classes below, so each is read from the live game, the way F.A.P.S learns
-// them: the actor manager and its container from the manager's global; the player and the character control from the
-// manager's listed player and the control that points back at it; everyone else's class as the most common one among
-// the listed actors with such a control; the customization controller at [control + 0xb8] + 0x20 and its appearance
-// at + 0x138 likewise. Every class must be one of the game's own (a vtable in its image). Returns true once all are.
+// From game build 6b196c20 on these classes have no RTTI, so each is read from the live game, every one checked through
+// the pointers between its objects:
+// - the actor manager and its container from the manager's global;
+// - a character from its drawn body: actor + 0x68 -> + 0x40 is its control and points back at it, and control + 0x130
+//   -> the renderer -> its table -> the skinned mesh and the node, whose classes and globals are known by signature and
+//   which name the character's appearance file. One such character settles the control's class;
+// - the class of everyone but the player from the drawn people: NPCs (an appearance under 3_npc) and the two-legged
+//   family under 2_mon, which has the human enemies, White Crow and Hexe Marie. Animals and machines don't count;
+// - the player's class from the manager's player slot or, when that is empty (the slot stays Kliff's while Damiane or
+//   Oongka is played), from the drawn playable character the player steers;
+// - the customization controller of those people at [control + 0xb8] + 0x20 and its appearance at + 0x138.
+// Nothing is kept until two looks in a row agree, or three characters do. Returns true once all are known.
 uintptr_t livePointer(uintptr_t at){uintptr_t value=0;return at>=0x10000&&readRaw(reinterpret_cast<const unsigned char*>(at),&value,sizeof value)?value:0;}
 uint32_t liveNumber(uintptr_t at){uint32_t value=0;return at>=0x10000&&readRaw(reinterpret_cast<const unsigned char*>(at),&value,sizeof value)?value:0;}
-bool learnInGame(GameLayout& layout,std::string& learnedNow){
+struct Candidate{
+    uintptr_t type=0;int looks=0;
+    // The type to keep: the one most objects have in this look, seen on three of them or in two looks running.
+    uintptr_t settle(const std::vector<std::pair<uintptr_t,int>>& seen){
+        uintptr_t best=0;int most=0;bool tie=false;
+        for(const auto& [kind,count]:seen){if(count>most){best=kind;most=count;tie=false;}else if(count==most)tie=true;}
+        if(!best||tie){type=0;looks=0;return 0;}
+        looks=best==type?looks+1:1;type=best;
+        return most>=3||looks>=2?best:0;
+    }
+};
+struct LearnState{Candidate control,actor,player,controller,appearance;int listed=0,drawn=0,people=0;};
+bool learnInGame(GameLayout& layout,LearnState& state,std::string& learnedNow){
     const auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     const auto own=[&](uintptr_t type){return type>=base+0x1000&&type<base+layout.imageSize;};
     const auto note=[&](uintptr_t& slot,uintptr_t type,const char* name){
         if(slot||!own(type))return;
         slot=type-base;
-        learnedNow+=(learnedNow.empty()?"":", ")+std::string(name);
+        char text[96];std::snprintf(text,sizeof text,"%s%s (%llx)",learnedNow.empty()?"":", ",name,static_cast<unsigned long long>(slot));
+        learnedNow+=text;
+    };
+    const auto tally=[&](std::vector<std::pair<uintptr_t,int>>& list,uintptr_t type){
+        if(!own(type))return;
+        for(auto& [known,seen]:list)if(known==type){++seen;return;}
+        list.push_back({type,1});
+    };
+    // The appearance file a character is drawn with, read only through objects whose classes are known; empty otherwise.
+    const auto drawnAs=[&](uintptr_t control)->std::string{
+        const auto renderer=livePointer(control+0x130),table=livePointer(renderer),skinned=livePointer(table+8);
+        if(!skinned||livePointer(skinned)!=base+layout.skinned||livePointer(skinned+0x40)!=base+layout.skinGlobal)return {};
+        const auto node=livePointer(skinned+0xb0);
+        if(!node||livePointer(node)!=base+layout.node||livePointer(node+0x50)!=table)return {};
+        const auto wrapper=livePointer(node+0x18);const auto length=liveNumber(wrapper+8);
+        char path[200]{};
+        if(!wrapper||!length||length>=sizeof path||!readRaw(reinterpret_cast<const unsigned char*>(livePointer(wrapper)),path,length))return {};
+        return std::strncmp(path,"character/appearance/",21)==0?std::string(path,length):std::string{};
     };
     const auto manager=livePointer(base+layout.actorManagerGlobal);
     const auto container=manager?livePointer(manager+8):0;
@@ -427,46 +489,44 @@ bool learnInGame(GameLayout& layout,std::string& learnedNow){
         note(layout.actorManager,livePointer(manager),"actor manager");
         note(layout.actorContainer,livePointer(container),"actor container");
     }
-    if(layout.actorManager&&manager&&livePointer(manager)==base+layout.actorManager){
-        const auto player=livePointer(manager+0x50);
-        const auto components=player?livePointer(player+0x68):0;
-        const auto control=components?livePointer(components+0x40):0;
-        if(control&&livePointer(control+8)==player&&livePointer(player)!=livePointer(control)){
-            note(layout.playerActor,livePointer(player),"player");
-            note(layout.control,livePointer(control),"character control");
+    state.listed=state.drawn=state.people=0;
+    if(!layout.actorManager||!layout.actorContainer||!manager||livePointer(manager)!=base+layout.actorManager||
+       livePointer(container)!=base+layout.actorContainer)return false;
+    const auto slotted=livePointer(manager+0x50);
+    const auto entries=livePointer(container+0x58);const auto count=liveNumber(container+0x60);
+    std::vector<std::pair<uintptr_t,int>> controls,actors,players,controllers,appearances;
+    for(uint32_t i=0;entries&&i<count&&i<8192;++i){
+        const auto actor=livePointer(entries+i*8u);
+        const auto components=actor?livePointer(actor+0x68):0,control=components?livePointer(components+0x40):0;
+        if(!control||livePointer(control+8)!=actor||livePointer(control)==livePointer(actor))continue;
+        ++state.listed;
+        const auto path=drawnAs(control);
+        if(path.empty())continue;
+        ++state.drawn;
+        const auto type=livePointer(actor);
+        tally(controls,livePointer(control));
+        const bool steered=liveNumber(control+0x1f8)==1&&(liveNumber(control+0x238)&0xff00)==0x100;
+        if(path.find("/1_pc/")!=std::string::npos&&steered)tally(players,type);
+        const bool person=path.find("/3_npc/")!=std::string::npos||path.find("/2_mon/cd_m0001_00_twofeet/")!=std::string::npos;
+        if(!person||steered||actor==slotted)continue;
+        ++state.people;tally(actors,type);
+        const auto customization=livePointer(livePointer(control+0xb8)+0x20),appearance=livePointer(customization+0x138);
+        if(customization&&appearance&&livePointer(customization)!=livePointer(appearance)){
+            tally(controllers,livePointer(customization));tally(appearances,livePointer(appearance));
         }
     }
-    if(layout.playerActor&&layout.control&&layout.actorContainer&&livePointer(container)==base+layout.actorContainer){
-        const auto entries=livePointer(container+0x58);
-        const auto count=liveNumber(container+0x60);
-        std::vector<std::pair<uintptr_t,int>> actors,controllers,appearances;
-        const auto tally=[](std::vector<std::pair<uintptr_t,int>>& list,uintptr_t type){
-            for(auto& [known,seen]:list)if(known==type){++seen;return;}
-            list.push_back({type,1});
-        };
-        for(uint32_t i=0;entries&&i<count&&i<8192;++i){
-            const auto actor=livePointer(entries+i*8u);
-            const auto components=actor?livePointer(actor+0x68):0;
-            const auto control=components?livePointer(components+0x40):0;
-            if(!control||livePointer(control)!=base+layout.control||livePointer(control+8)!=actor)continue;
-            const auto type=livePointer(actor);
-            if(type!=base+layout.playerActor&&own(type))tally(actors,type);
-            const auto customization=livePointer(livePointer(control+0xb8)+0x20);
-            if(customization&&own(livePointer(customization))){
-                tally(controllers,livePointer(customization));
-                if(const auto appearance=livePointer(customization+0x138);appearance&&own(livePointer(appearance)))
-                    tally(appearances,livePointer(appearance));
-            }
-        }
-        const auto most=[](const std::vector<std::pair<uintptr_t,int>>& list)->uintptr_t{
-            uintptr_t best=0;int seen=0;
-            for(const auto& [type,count]:list)if(count>seen){best=type;seen=count;}
-            return seen>=8?best:0;
-        };
-        note(layout.actor,most(actors),"character");
-        note(layout.controller,most(controllers),"customization controller");
-        note(layout.appearance,most(appearances),"appearance");
+    note(layout.control,state.control.settle(controls),"character control");
+    if(!layout.control)return false;
+    if(!layout.playerActor){
+        const auto components=slotted?livePointer(slotted+0x68):0,control=components?livePointer(components+0x40):0;
+        if(control&&livePointer(control)==base+layout.control&&livePointer(control+8)==slotted)note(layout.playerActor,livePointer(slotted),"player");
+        else note(layout.playerActor,state.player.settle(players),"player");
     }
+    // NPCs drawn with the player's own class (companions) never stand for everyone else.
+    if(layout.playerActor)for(auto& [type,seen]:actors)if(type==base+layout.playerActor)seen=0;
+    if(layout.playerActor)note(layout.actor,state.actor.settle(actors),"character");
+    note(layout.controller,state.controller.settle(controllers),"customization controller");
+    note(layout.appearance,state.appearance.settle(appearances),"appearance");
     return layout.actor&&layout.control&&layout.controller&&layout.appearance&&layout.actorManager&&layout.actorContainer&&
         layout.playerActor;
 }
@@ -479,48 +539,86 @@ DWORD WINAPI resolveRunningGame(LPVOID){
         }else{
             LOG("[layout] Checking game addresses by code signature for build %08X.",image.stamp);
             const auto started=std::chrono::steady_clock::now();
+            gameLayoutStage()=1;
             auto result=scanGameFile(image);
             if(!result.ok&&result.deferred){
                 // Everything else was found by signature: the classes this build has no RTTI for are read from the
-                // live game, every 2 s until the world has shown them (30 minutes at most).
+                // live game, every 2 s until the world has shown them, however long the player takes to load in.
                 LOG("[layout] Build %08X has no RTTI for: %s. They are learned from the live game once the world is up.",
                     image.stamp,result.learn.c_str());
-                for(int tries=0;tries<900&&!result.ok;++tries){
+                gameLayoutStage()=2;
+                LearnState state;
+                uint64_t wait=60000,nextNote=GetTickCount64()+wait;
+                int crowded=0;  // looks with characters around that still didn't finish
+                const auto learningSince=GetTickCount64();bool unreadable=false;
+                const auto missingClasses=[&]{
+                    const auto& l=result.layout;std::string missing;
+                    const std::pair<const char*,uintptr_t> all[]={{"actor manager",l.actorManager},{"actor container",l.actorContainer},
+                        {"character control",l.control},{"player",l.playerActor},{"character",l.actor},{"customization controller",l.controller},{"appearance",l.appearance}};
+                    for(const auto& [name,value]:all)if(!value)missing+=(missing.empty()?"":", ")+std::string(name);
+                    return missing;
+                };
+                while(!result.ok){
                     std::string learnedNow;
-                    try{result.ok=learnInGame(result.layout,learnedNow);}catch(...){}
+                    try{result.ok=learnInGame(result.layout,state,learnedNow);}catch(...){}
                     if(!learnedNow.empty())LOG("[layout] Learned from the live game: %s.",learnedNow.c_str());
-                    if(!result.ok)Sleep(2000);
+                    if(result.ok)break;
+                    // Three minutes with characters around should have been enough: the menu then says what is missing.
+                    if(state.listed>=3&&++crowded>=90&&crowded%15==0)
+                        setGameLearningNote(missingClasses()+" ("+std::to_string(state.listed)+" characters loaded, "+std::to_string(state.drawn)+" drawn, "+
+                            std::to_string(state.people)+" of them people)");
+                    // No character readable at all after ten minutes: normal at the title screen, not in the world.
+                    else if(!unreadable&&!crowded&&GetTickCount64()-learningSince>=600000){
+                        unreadable=true;
+                        setGameLearningNote(missingClasses()+" (no characters could be read so far, which is normal until you load into the world)");
+                    }
+                    if(GetTickCount64()>=nextNote){
+                        LOG("[layout] Still learning: %s. Characters loaded %d, drawn %d, people among them %d.",missingClasses().c_str(),state.listed,state.drawn,state.people);
+                        wait*=2;nextNote=GetTickCount64()+wait;
+                    }
+                    Sleep(2000);
                 }
-                if(result.ok){
-                    for(const auto* name:learnableClasses)if(result.learn.find(name)!=std::string::npos)++result.found;
-                    result.detail="all required addresses found";
-                }
-                else result.detail="the classes to learn in game (the world never showed them: "+result.learn+")";
+                for(const auto* name:learnableClasses)if(result.learn.find(name)!=std::string::npos)++result.found;
+                result.detail="all required addresses found";
             }
             const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
             if(result.ok){
                 resolvedLayout=result.layout;
                 resolvedInteraction=result.interaction;
                 resolvedExpanded=result.expanded;
+                if(result.layout.expandedRecords){
+                    const auto& e=result.expanded;std::string preview;
+                    const std::pair<const char*,uintptr_t> menu[]={{"menuChoose",e.menuChoose},{"menuCommit",e.menuCommit},{"menuDisplay",e.menuDisplay},
+                        {"menuRefresh",e.menuRefresh},{"menuResolve",e.menuResolve},{"menuRelease",e.menuRelease},{"menuClose",e.menuClose},
+                        {"chooseCaller",e.chooseCaller},{"commitDisplay",e.commitDisplay},{"closeEvent",e.closeEvent}};
+                    for(const auto& [name,value]:menu)if(!value)preview+=(preview.empty()?"":", ")+std::string(name);
+                    if(!e.poseUpload)setGameFeatureMissing("Shape and Weight","poseUpload not found");
+                    if(!preview.empty())setGameFeatureMissing("the [HA] Wardrobe preview",preview+" not found");
+                }
                 poseUploadAddress().store(result.expanded.poseUpload,std::memory_order_release);
                 signatureGameLayout().store(&resolvedLayout,std::memory_order_release);
                 LOG_OK("[layout] Found %zu of %zu game addresses by code signature in %.1f s.",result.found,result.total,seconds);
-                const bool update20261210=steamUpdate20261210(image.stamp,image.size,image.checksum);
                 if(steam20601(image.stamp,image.size,image.checksum))
                     LOG("[layout] Steam 2.06.01 was recognised by signature.");
-                else if(update20261210)
+                else if(steamUpdate20261210(image.stamp,image.size,image.checksum))
                     LOG("[layout] Steam's 10 December 2026 update was recognised by signature.");
+                else if(steam20701(image.stamp,image.size,image.checksum))
+                    LOG("[layout] Steam 2.07.01 was recognised by signature.");
+                else if(!gameLayoutMissing().empty())
+                    LOG_ERR("[layout] Build %08X isn't one Hex Appeal was checked on, and these features can't work on it: %s.",image.stamp,gameLayoutMissing().c_str());
                 else if(result.layout.expandedRecords&&!result.checkedBuild)
-                    LOG("[layout] Build %08X is not the checked Steam 2.06 executable. Its 2.06 code was recognised by signature, "
-                        "so features run with the unverified game warning.",image.stamp);
-                // On the 10 December 2026 update two of 2.06's alternative Interact builders sit in the protector's
-                // mutated code; the [HA] Wardrobe row and the preview are routed without them.
+                    LOG("[layout] Build %08X isn't one Hex Appeal was checked on, but every address it needs was found and checked "
+                        "by signature, so it counts as compatible.",image.stamp);
+                // From the 10 December 2026 update on, two of 2.06's alternative Interact builders sit in the protector's
+                // mutated code; the [HA] Wardrobe row and the preview are routed without them. Those builds are the ones
+                // whose classes are learned in game.
                 const auto knownGaps="ia_alt0 (pattern not found); ia_alt3 (pattern not found)";
-                if(update20261210&&result.missing==knownGaps)
+                if(!result.learn.empty()&&result.missing==knownGaps)
                     LOG("[layout] Two of 2.06's alternative Interact builders aren't on this build (ia_alt0, ia_alt3); nothing needs them.");
                 else if(!result.missing.empty())
                     LOG_ERR("[layout] Some 2.06 addresses were not found: %s. Only the features that need them wait.",result.missing.c_str());
             }else{
+                gameLayoutIssue()=result.detail;
                 LOG_ERR("[layout] Signature lookup stopped at %s. Features that need game addresses stay unavailable on this build.",result.detail.c_str());
             }
         }
@@ -533,6 +631,16 @@ DWORD WINAPI resolveRunningGame(LPVOID){
     return 0;
 }
 
+}
+
+std::vector<SignaturePattern> signaturePatterns(){
+    std::vector<SignaturePattern> rows;
+    const auto add=[&](const char* table,const auto& list){
+        for(const auto& sig:list)if(sig.pattern)rows.push_back({table,sig.field,sig.pattern});
+    };
+    add("table",signatures);add("2.06 records",expandedRecordSignatures);add("later",laterRequiredSignatures);
+    add("2.06 extras",expandedExtraSignatures);add("alternates",expandedAlternateSignatures);
+    return rows;
 }
 
 SignatureResult resolveBySignature(const unsigned char* base){

@@ -1,12 +1,34 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace hex {
 inline bool wardrobeActorRecentlySeen(uint64_t now,uint64_t observed){
     return observed&&now>=observed&&now-observed<2000;
 }
+// Part keys Hex Appeal itself switched off on a renderer. The switch belongs to the key, not to the part that had it:
+// when that part is replaced while hidden, the next part with the key starts out hidden too. Remembering the key lets
+// it be switched on again for whatever is worn then; 1.2.1 remembered only the part, and the new clothes stayed
+// attached but invisible.
+class HiddenPartKeys {
+    uintptr_t renderer=0;
+    std::set<uint32_t> keys;
+public:
+    void attach(uintptr_t next){if(renderer!=next){renderer=next;keys.clear();}}
+    void add(uint32_t key){if(key)keys.insert(key);}
+    void erase(uint32_t key){keys.erase(key);}
+    bool owns(uint32_t key) const {return keys.count(key)!=0;}
+    bool empty() const {return keys.empty();}
+    // Keys switched off here that a worn part has and nothing wants hidden any more.
+    std::vector<uint32_t> release(const std::set<uint32_t>& worn,const std::set<uint32_t>& wantedHidden) const {
+        std::vector<uint32_t> out;
+        for(const auto key:keys)if(worn.count(key)&&!wantedHidden.count(key))out.push_back(key);
+        return out;
+    }
+};
 enum class WardrobePartKind { Other, DefaultGarment, Underwear };
 struct WardrobeClaim {
     uint32_t key=0;

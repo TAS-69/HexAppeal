@@ -327,7 +327,7 @@ bool initializeWardrobeObservation(std::string& error) {
     {std::lock_guard<std::mutex> guard(mutex);appearanceWarning=warnings;}
     if(!initializeFrameDispatch(refreshFrame,error)){error="Outfit frame dispatch unavailable: "+error;return false;}
     if(!initializeNativeWardrobe(error))return false;
-    const auto ini=Runtime::get().folder/L"HexAppeal.ini";
+    const auto ini=Runtime::get().iniFile();
     if(!GetPrivateProfileIntW(L"Development",L"TraceWardrobeAssembly",0,ini.c_str()))return true;
     const auto skipDiagnostics=[](const char* reason){LOG("Outfit refresh diagnostics skipped: %s. Native Wardrobe remains available.",reason);return true;};
     if(!gameLayout().appearance)return skipDiagnostics("no checked appearance type");
@@ -388,7 +388,7 @@ void noteRenderedWardrobeActor(uintptr_t actor,int target) noexcept{
 }
 static void observeWardrobeActor(void* actor) noexcept;
 void startWardrobeRuntime(){
-    if(!GetPrivateProfileIntW(L"Development",L"ObserveWardrobe",1,(Runtime::get().folder/L"HexAppeal.ini").c_str()))return;
+    if(!GetPrivateProfileIntW(L"Development",L"ObserveWardrobe",1,Runtime::get().iniFile().c_str()))return;
     const auto worker=[](LPVOID) -> DWORD {
         waitForGameLayout();  // on a build missing from the table, until signature lookup finishes
         bool wardrobeReady=false,underwearReady=false;
@@ -397,7 +397,11 @@ void startWardrobeRuntime(){
             if(!underwearReady)underwearReady=initializeUnderwear(observeWardrobeActor,issue);
             if(!wardrobeReady){
                 wardrobeReady=initializeWardrobeObservation(issue);
-                if(!wardrobeReady)Runtime::get().reportCompatibility(Feature::Wardrobe,CompatibilityState::Waiting,issue);
+                if(!wardrobeReady){
+                    const auto unsupported=gameFeatureIssue();
+                    Runtime::get().reportCompatibility(Feature::Wardrobe,unsupported.empty()?CompatibilityState::Waiting:CompatibilityState::Blocked,
+                        unsupported.empty()?issue:unsupported+" ("+issue+")");
+                }
             }
             if(underwearReady&&wardrobeReady)return 0;
             Sleep(2000);
@@ -437,7 +441,14 @@ static void observeWardrobeActor(void* actor) noexcept {
     LOG("Wardrobe actor witch=%d actor=%p control=%p customization=%p appearance_table=%p renderer=%p.",identity.witch,actor,reinterpret_cast<void*>(control),reinterpret_cast<void*>(customization),reinterpret_cast<void*>(pointerGuard(customization+0x138)),reinterpret_cast<void*>(pointerGuard(control+0x130)));
     }catch(...){LOG_ERR("Wardrobe could not record an active game renderer.");}
 }
-WardrobeProbeStatus wardrobeProbeStatus(){std::lock_guard<std::mutex> guard(mutex);return {refreshReady.load(),refreshMask.load()!=0,refreshStatus,appearanceWarning};}
+WardrobeProbeStatus wardrobeProbeStatus(){
+    // An unchecked Spouse Overhaul or Character Creator needs no warning while the outfit and underwear checks pass with it.
+    auto& runtime=Runtime::get();
+    const bool passed=runtime.featureCompatibility(Feature::Wardrobe).state==CompatibilityState::Ready&&
+        runtime.featureCompatibility(Feature::Underwear).state==CompatibilityState::Ready;
+    std::lock_guard<std::mutex> guard(mutex);
+    return {refreshReady.load(),refreshMask.load()!=0,refreshStatus,passed?std::string{}:appearanceWarning};
+}
 bool requestWardrobeRefresh(int target,std::string& error){
     if(!refreshReady||target< -1||target>5){error="Outfit refresh is unavailable.";return false;}
     refreshMask.fetch_or(target<0?63u:1u<<target);return true;

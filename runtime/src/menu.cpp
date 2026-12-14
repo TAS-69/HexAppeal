@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "game_layout.h"
 #include "underwear.h"
 #include "wardrobe.h"
 #include "wardrobe_native.h"
@@ -294,7 +295,7 @@ static void dependencySettings(hex::Runtime& r){
     const auto dependency=r.dependencyStatus();
     const auto& status=*dependency;
     const auto state=[&](const char* label,bool available,const std::string& detail){ImGui::TextColored(available?green:muted,"%s  /  %s",label,available?"Ready":"Unavailable");tip(detail.c_str());};
-    const auto fileState=[&](const char* label,const hex::DependencyFile& file){ImGui::TextColored(!file.valid?muted:file.verified?green:gold,"%s / %s%s",label,!file.valid?"File needed":file.verified?(file.liveChecked?"Compatible":"Verified"):"Unverified",file.valid&&!file.verified?"  (!)":"");const auto detail=file.detail+(file.path.empty()?std::string{}:"\n"+file.path.u8string());tip(detail.c_str());};
+    const auto fileState=[&](const char* label,const hex::DependencyFile& file){ImGui::TextColored(!file.valid?muted:file.verified?green:gold,"%s / %s%s",label,!file.valid?"File needed":file.checking?"Checking":file.verified?(file.liveChecked?"Compatible":"Verified"):"Unverified",file.valid&&!file.verified&&!file.checking?"  (!)":"");const auto detail=file.detail+(file.path.empty()?std::string{}:"\n"+file.path.u8string());tip(detail.c_str());};
     fileState("Crimson Desert",status.game);fileState("Instant Surgery",status.instant);
     if(status.bodyMode==hex::BodyMode::Vanilla)state("Vanilla body",status.bodyVerified,status.bodyDetail);
     else if(status.bodyMode==hex::BodyMode::Live)state("Live body",status.canShapeBody(),status.bodyDetail);
@@ -506,7 +507,7 @@ static void outfitControl(){
     ImGui::EndDisabled();
     if(!opened){
         pinContext(hex::PinOutfit);
-        auto warning=dependencies->game.valid&&!dependencies->game.verified?dependencies->game.detail:std::string{};
+        auto warning=dependencies->game.valid&&!dependencies->game.verified&&!dependencies->game.checking?dependencies->game.detail:std::string{};
         const auto hooks=hex::wardrobeProbeStatus().versionWarning;
         if(!hooks.empty()){if(!warning.empty())warning+='\n';warning+=hooks;}
         versionDecoration(warning,false,3);
@@ -515,10 +516,12 @@ static void outfitControl(){
         tip(help.c_str());
     }
     if(mixed)ImGui::TextColored(gold,"Mixed outfits");
-    if(status.spouseCombatActive)ImGui::TextDisabled("Spouse Overhaul controls the active Combat Gear profile.");
+    const bool combatHidden=status.spouseCombatActive&&target>=0&&target<6&&(runtime.outfitHiddenMask.load()&(1u<<target));
+    if(status.spouseCombatActive)ImGui::TextDisabled("Spouse Overhaul controls the active Combat Gear profile.%s",combatHidden?" Hide outfit is hiding it.":"");
     else ImGui::TextWrapped("%s",status.caption.c_str());
     tip(status.spouseCombatActive?"Spouse Overhaul owns the active Combat Gear profile.":status.detail.c_str());
     if(!wardrobeSelectionNotice.empty())ImGui::TextColored(errorColour,"%s",wardrobeSelectionNotice.c_str());
+    if(const auto issue=hex::Runtime::get().wardrobeOptionIssue();!issue.empty()&&!opened){ImGui::PushStyleColor(ImGuiCol_Text,gold);ImGui::TextWrapped("%s",issue.c_str());ImGui::PopStyleColor();}
 }
 static void wardrobeSlotsControl(hex::Runtime& runtime){
     const int witch=wardrobeTarget(runtime);
@@ -759,21 +762,21 @@ static void wardrobeGear(hex::Runtime& runtime,int witch,const hex::WardrobeEdit
     const auto root=runtime.profiles.parent_path()/L"WardrobeItems"/(stockBody?L"vanilla":L"venus");
     const auto dependencies=runtime.dependencyStatus();
     auto manifest=dependencies->manifest.path;
-    if(manifest.empty())manifest=runtime.folder/L"dmm/manifest.tsv";
+    if(manifest.empty())manifest=runtime.binFolder()/L"dmm/manifest.tsv";
     ImGui::Spacing();
     ImGui::TextColored(gold,"EQUIPMENT");
     ImGui::SameLine();
     const bool reloadClicked=ImGui::SmallButton("Reload items");
     if(reloadClicked)reloadQueued=true;
     const auto now=GetTickCount64();
-    if(now>=nextFileCheck||reloadClicked||input.bin!=runtime.folder||input.root!=root||
+    if(now>=nextFileCheck||reloadClicked||input.bin!=runtime.binFolder()||input.root!=root||
        input.manifest!=manifest||input.body!=body||mountLog!=dependencies->managerMountLog){
         const auto modifiedTime=[](const std::filesystem::path& path){
             std::error_code ec;
             return std::filesystem::last_write_time(path,ec);
         };
         mountLog=dependencies->managerMountLog;
-        input={runtime.folder,root,manifest,modifiedTime(manifest),
+        input={runtime.binFolder(),root,manifest,modifiedTime(manifest),
             modifiedTime(manifest.parent_path()/L"mod_items.json"),modifiedTime(root/L"items.tsv"),
             modifiedTime(mountLog),modifiedTime(manifest.parent_path()/L"files/character/bin__/partprefabtable.pappt"),
             std::string(body)};
@@ -1300,7 +1303,7 @@ void Render(const hex::GraphicsReportSource& graphics){
     const auto dependency=r.dependencyStatus();
     const auto& dependencies=*dependency;
     vanillaBody=dependencies.bodyMode==hex::BodyMode::Vanilla;liveBody=dependencies.bodyMode==hex::BodyMode::Live;customPreset=dependencies.customPreset;baseVersionWarning.clear();hexVersionWarning.clear();underwearVersionWarning.clear();
-    const auto appendWarning=[](std::string& out,const hex::DependencyFile& file){if(file.valid&&!file.verified){if(!out.empty())out+="\n\n";out+=file.detail;}};
+    const auto appendWarning=[](std::string& out,const hex::DependencyFile& file){if(file.valid&&!file.verified&&!file.checking){if(!out.empty())out+="\n\n";out+=file.detail;}};
     for(const auto* file:{&dependencies.game,&dependencies.instant,&dependencies.venus,&dependencies.physics})appendWarning(baseVersionWarning,*file);
     if(!dependencies.bodyWarning.empty()){if(!baseVersionWarning.empty())baseVersionWarning+="\n\n";baseVersionWarning+=dependencies.bodyWarning;}
     // A witch's own body or appearance replacement marks only her controls (and ALL CHARACTERS,
@@ -1330,6 +1333,10 @@ void Render(const hex::GraphicsReportSource& graphics){
         else if(!dependencies.instant.valid)shapeBlockReason=dependencyReason(dependencies.instant);
         else if(!dependencies.canShapeBody()&&!dependencies.bodyDetail.empty())shapeBlockReason=dependencies.bodyDetail;
     }
+    // Files that are there don't explain why Shape isn't ready while the game's version is being learned or isn't known.
+    const bool filesUsable=!dependencies.scanned||(dependencies.game.valid&&dependencies.instant.valid&&dependencies.canShapeBody());
+    const auto versionIssue=r.shapingAvailable||!filesUsable?std::string{}:hex::gameFeatureIssue();
+    if(!versionIssue.empty())shapeBlockReason=versionIssue;
     if(addonCharacterTarget<0&&!selectedShapeMask()){
         if(model.target>=0&&!dependencies.unavailableBodyDetails[model.target].empty())
             shapeBlockReason=dependencies.unavailableBodyDetails[model.target];
@@ -1412,7 +1419,7 @@ void Render(const hex::GraphicsReportSource& graphics){
         addonChanged|=proportions(addonDraft,ready,(pins&hex::PinHeight)!=0,(pins&hex::PinWeight)!=0);
         addonChanged|=profileActions(r,addonDraft,pins,ready);
         const auto detail=hex::addonShapeDetail(addonCharacterTarget);
-        if(!quick)ImGui::TextWrapped("%s",!ready?"Waiting for the native shaping dependencies.":detail.empty()?"Using the character's original shape.":detail.c_str());
+        if(!quick)ImGui::TextWrapped("%s",!versionIssue.empty()?versionIssue.c_str():!ready?"Waiting for the native shaping dependencies.":detail.empty()?"Using the character's original shape.":detail.c_str());
     };
     const auto pickCharacters=[&](bool compact){
         const int selected=addonCharacterTarget>=0?hex::addonGroupOwner(addonCharacterTarget):model.target;
@@ -1639,8 +1646,11 @@ void Render(const hex::GraphicsReportSource& graphics){
     if(!selectedShapeMask()){blocked=true;dependencyIssue=shapeBlockReason;}
     else if(blocked&&shaping.state==hex::CompatibilityState::Blocked)dependencyIssue=shapeBlockReason;
     if(limited&&dependencyIssue.empty())dependencyIssue=dependencies.bodySkipped.empty()?dependencies.bodyWarning:dependencies.bodySkipped;
+    const bool versionWait=!versionIssue.empty()&&!blocked;
+    if(versionWait)dependencyIssue=versionIssue;
     const bool waiting=(r.queuedMask&selectedShapeMask())||model.pendingTransaction;
-    const auto* shapeStatus=r.savePending?"Shape / saving...":blocked?"Shape / blocked  (!)":waiting?"Shape / waiting":
+    const auto* shapeStatus=r.savePending?"Shape / saving...":blocked?"Shape / blocked  (!)":
+        versionWait?(hex::gameLayoutSettled().load()?"Shape / unavailable on this game version  (!)":"Shape / learning this game version"):waiting?"Shape / waiting":
         limited?"Shape / available witches only  (!)":!dependencyIssue.empty()?"Shape / dependency needed":model.applied?"Shape / active":"Shape / saved";
     const bool addonPage=addonCharacterTarget>=0;
     const bool builtInPage=addonPage&&hex::builtInCharacter(addonCharacterTarget);
@@ -1650,7 +1660,8 @@ void Render(const hex::GraphicsReportSource& graphics){
     if(builtInPage){
         // A built-in character reports its add-on shape state as a witch status.
         const auto detail=hex::addonShapeDetail(addonCharacterTarget);
-        if(!nativeShapingReady){builtInStatus="Shape / waiting";builtInColour=muted;builtInTip="Waiting for the native shaping dependencies.";}
+        if(versionWait){builtInStatus="Shape / waiting";builtInColour=muted;builtInTip=versionIssue;}
+        else if(!nativeShapingReady){builtInStatus="Shape / waiting";builtInColour=muted;builtInTip="Waiting for the native shaping dependencies.";}
         else if(detail=="Shape active."||detail=="The character uses its mounted body midpoint."){builtInStatus="Shape / active";builtInTip=detail;}
         else if(detail.empty()||detail.rfind("Shape saved.",0)==0){
             builtInStatus="Shape / saved";builtInTip=detail.empty()?"Using the character's original shape.":detail;
