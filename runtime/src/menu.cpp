@@ -295,12 +295,12 @@ static void dependencySettings(hex::Runtime& r){
     const auto dependency=r.dependencyStatus();
     const auto& status=*dependency;
     const auto state=[&](const char* label,bool available,const std::string& detail){ImGui::TextColored(available?green:muted,"%s  /  %s",label,available?"Ready":"Unavailable");tip(detail.c_str());};
-    const auto fileState=[&](const char* label,const hex::DependencyFile& file){ImGui::TextColored(!file.valid?muted:file.verified?green:gold,"%s / %s%s",label,!file.valid?"File needed":file.checking?"Checking":file.verified?(file.liveChecked?"Compatible":"Verified"):"Unverified",file.valid&&!file.verified&&!file.checking?"  (!)":"");const auto detail=file.detail+(file.path.empty()?std::string{}:"\n"+file.path.u8string());tip(detail.c_str());};
+    const auto fileState=[&](const char* label,const hex::DependencyFile& file){ImGui::TextColored(!file.valid||file.checking?muted:file.verified?green:gold,"%s / %s%s",label,!file.valid?"File needed":!file.loaded?"Not loaded":file.checking?"Checking":file.verified?"Verified":"Unverified",file.valid&&!file.verified&&!file.checking?"  (!)":"");const auto detail=file.detail+(file.path.empty()?std::string{}:"\n"+file.path.u8string());tip(detail.c_str());};
     fileState("Crimson Desert",status.game);fileState("Instant Surgery",status.instant);
     if(status.bodyMode==hex::BodyMode::Vanilla)state("Vanilla body",status.bodyVerified,status.bodyDetail);
     else if(status.bodyMode==hex::BodyMode::Live)state("Live body",status.canShapeBody(),status.bodyDetail);
     else fileState("Venus Body for Damiane",status.venus);
-    if(status.customPreset)state("Custom preset",r.hexAvailable,r.featureCompatibility(hex::Feature::Hex).detail);else fileState("Hex's Hentai Preset",status.hex);if(status.physics.valid)fileState("Two Reasons Body Physics",status.physics);if(status.creator.valid)fileState("Character Creator",status.creator);
+    if(status.customPreset)state("Custom preset",r.hexAvailable,r.featureCompatibility(hex::Feature::Hex).detail);else fileState("Hex's Hentai Preset",status.hex);if(status.physics.valid)fileState("Two Reasons Body Physics",status.physics);if(status.creator.valid)fileState("Character Creator",status.creator);if(status.spouse.valid)fileState("Spouse Overhaul",status.spouse);
     ImGui::Spacing();ImGui::TextDisabled("Feature checks");const auto capabilities=r.compatibilityStatus();
     for(size_t i=0;i<capabilities.size();++i){const auto& feature=capabilities[i];ImGui::TextColored(feature.state==hex::CompatibilityState::Ready?green:feature.state==hex::CompatibilityState::Blocked?errorColour:muted,"%s / %s%s",hex::featureName(hex::Feature(i)),feature.state==hex::CompatibilityState::Ready?"Ready":feature.state==hex::CompatibilityState::Blocked?"Blocked":"Checking",feature.state==hex::CompatibilityState::Blocked?"  (!)":"");tip(feature.detail.c_str());record("feature"+std::to_string(i));}
     {
@@ -310,6 +310,11 @@ static void dependencySettings(hex::Runtime& r){
             if(!status.witchBodyWarnings[i].empty())addText(std::string(hex::witches[i].name)+": "+status.witchBodyWarnings[i]);
         addText(status.bodySkipped);
         if(!routes.empty()){ImGui::TextColored(gold,"Active body routes / unverified  (!)");tip(routes.c_str());}
+        else if(const auto names=hex::witchNames(status.checkingBodyWitches);!names.empty()){
+            ImGui::TextColored(muted,"Active body routes / Checking");
+            tip(((status.bodiesRemounted?"These bodies were mounted while the game was running, so it still draws the earlier ones. Restart the game to use and check them: ":
+                "Hex Appeal checks a body it doesn't know when its character takes a shape. Not checked yet: ")+names+".").c_str());
+        }
     }
     if(!status.bodyNote.empty())ImGui::TextWrapped("%s",status.bodyNote.c_str());
     static std::array<std::array<char,32768>,6> buffers{};static std::array<std::string,6> synced{};static std::array<bool,6> editing{};
@@ -1305,7 +1310,8 @@ void Render(const hex::GraphicsReportSource& graphics){
     vanillaBody=dependencies.bodyMode==hex::BodyMode::Vanilla;liveBody=dependencies.bodyMode==hex::BodyMode::Live;customPreset=dependencies.customPreset;baseVersionWarning.clear();hexVersionWarning.clear();underwearVersionWarning.clear();
     const auto appendWarning=[](std::string& out,const hex::DependencyFile& file){if(file.valid&&!file.verified&&!file.checking){if(!out.empty())out+="\n\n";out+=file.detail;}};
     for(const auto* file:{&dependencies.game,&dependencies.instant,&dependencies.venus,&dependencies.physics})appendWarning(baseVersionWarning,*file);
-    if(!dependencies.bodyWarning.empty()){if(!baseVersionWarning.empty())baseVersionWarning+="\n\n";baseVersionWarning+=dependencies.bodyWarning;}
+    // Venus's own check and the shared body's can give the same sentence.
+    if(!dependencies.bodyWarning.empty()&&baseVersionWarning.find(dependencies.bodyWarning)==std::string::npos){if(!baseVersionWarning.empty())baseVersionWarning+="\n\n";baseVersionWarning+=dependencies.bodyWarning;}
     // A witch's own body or appearance replacement marks only her controls (and ALL CHARACTERS,
     // which edits her too). Add-on characters share only the checks that apply to everyone.
     if(addonCharacterTarget<0){

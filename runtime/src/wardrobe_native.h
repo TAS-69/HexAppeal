@@ -20,6 +20,8 @@ struct WardrobeEditorStatus {
     std::set<std::string> hiddenSlots;
 };
 bool initializeNativeWardrobe(std::string& error);
+bool outfitFunctionsFailing();  // they have failed their check for 15 seconds
+void noteOutfitFailure();       // they can't be reached yet
 void reportWardrobeUnavailable(const std::string& error);
 void tickNativeWardrobePipeline();
 void tickNativeWardrobe(uintptr_t actor,int witch,uint64_t observedAt);

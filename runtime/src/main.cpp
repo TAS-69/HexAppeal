@@ -9,6 +9,9 @@
 #include "wardrobe.h"
 #include "game_signatures.h"
 #include <cwchar>
+extern "C" {
+#include "../vendor/minhook/src/buffer.h"
+}
 
 static DWORD WINAPI start(LPVOID self) {
     wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);
@@ -22,6 +25,9 @@ static DWORD WINAPI start(LPVOID self) {
     if(hooks!=MH_OK&&hooks!=MH_ERROR_ALREADY_INITIALIZED){
         LOG_ERR("Hook initialization failed (%s). The overlay can still use its swapchain wrapper.",MH_StatusToString(hooks));
     }
+    // Most hooks in the game's code wait until its addresses are known, minutes later. By then the memory within their
+    // reach can be used up, so one piece of it is kept from the start. Without it they are tried as before.
+    if(!AllocateBuffer(GetModuleHandleW(nullptr)))LOG("No memory near the game's code could be kept for later hooks.");
     const auto ini=r.iniFile();
     const bool reshade=GetPrivateProfileIntW(L"General",L"UseReShadeEvents",1,ini.c_str())!=0;
     if(!ml::hooks::InstallDX12Hooks(static_cast<HMODULE>(self),reshade))LOG_ERR("No overlay presentation route could be installed.");

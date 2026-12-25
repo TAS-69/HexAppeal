@@ -37,4 +37,4 @@ Automatic detection reads DMM's configured mod directory and active mounted-file
 
 If detection still misses a preset, open **Settings → Dependencies & paths** and select its extracted `.ini` file or the folder containing it. Clear an override to return to automatic detection. Selecting a ZIP/7z/RAR explains that it must be extracted first.
 
-An unverified version gets an amber warning while remaining usable. A missing or unreadable required file blocks the feature that needs it. An actual incompatible native interface also blocks that operation. A manual path is checked as entered; an invalid override is reported instead of silently replaced with a different file.
+A version Hex Appeal doesn't know is checked in your game. If it fails that check, it gets an amber warning and stays usable. A missing or unreadable required file blocks the feature that needs it. An actual incompatible native interface also blocks that operation. A manual path is checked as entered; an invalid override is reported instead of silently replaced with a different file.

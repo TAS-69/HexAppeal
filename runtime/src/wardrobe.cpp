@@ -321,9 +321,18 @@ bool initializeWardrobeObservation(std::string& error) {
     auto* game=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
     const auto spouse=GetModuleHandleW(L"SpouseOverhaul.asi"),creator=GetModuleHandleW(L"CharacterCreator.asi");
     std::string warnings;
-    for(const auto mod:{spouse,creator})if(mod){wchar_t path[32768]{};GetModuleFileNameW(mod,path,32768);const auto digest=sha256(path);
-        const auto warning=appearance::versionWarning(mod==spouse?"Spouse Overhaul":"Character Creator",digest);
-        if(!warning.empty()){if(!warnings.empty())warnings+='\n';warnings+=warning;LOG("Wardrobe compatibility: %s SHA256=%s",warning.c_str(),digest.c_str());}}
+    // This is tried every two seconds until the hooks are in; each plugin is read and logged once.
+    static std::map<HMODULE,std::string> digests;
+    for(const auto mod:{spouse,creator})if(mod){
+        const auto [known,first]=digests.try_emplace(mod);
+        if(first){wchar_t path[32768]{};GetModuleFileNameW(mod,path,32768);known->second=sha256(path);}
+        const auto warning=appearance::versionWarning(mod==spouse?"Spouse Overhaul":"Character Creator",known->second);
+        if(warning.empty())continue;
+        if(!warnings.empty())warnings+='\n';
+        warnings+=warning;
+        if(first)LOG("%s: this version isn't on Hex Appeal's tested list. Checking outfits with it. SHA256=%s",
+            mod==spouse?"Spouse Overhaul":"Character Creator",known->second.c_str());
+    }
     {std::lock_guard<std::mutex> guard(mutex);appearanceWarning=warnings;}
     if(!initializeFrameDispatch(refreshFrame,error)){error="Outfit frame dispatch unavailable: "+error;return false;}
     if(!initializeNativeWardrobe(error))return false;
@@ -388,7 +397,11 @@ void noteRenderedWardrobeActor(uintptr_t actor,int target) noexcept{
 }
 static void observeWardrobeActor(void* actor) noexcept;
 void startWardrobeRuntime(){
-    if(!GetPrivateProfileIntW(L"Development",L"ObserveWardrobe",1,Runtime::get().iniFile().c_str()))return;
+    if(!GetPrivateProfileIntW(L"Development",L"ObserveWardrobe",1,Runtime::get().iniFile().c_str())){
+        for(const auto feature:{Feature::Wardrobe,Feature::Underwear})
+            Runtime::get().reportCompatibility(feature,CompatibilityState::Blocked,"HexAppeal.ini has [Development] ObserveWardrobe=0.");
+        return;
+    }
     const auto worker=[](LPVOID) -> DWORD {
         waitForGameLayout();  // on a build missing from the table, until signature lookup finishes
         bool wardrobeReady=false,underwearReady=false;
@@ -398,6 +411,7 @@ void startWardrobeRuntime(){
             if(!wardrobeReady){
                 wardrobeReady=initializeWardrobeObservation(issue);
                 if(!wardrobeReady){
+                    noteOutfitFailure();
                     const auto unsupported=gameFeatureIssue();
                     Runtime::get().reportCompatibility(Feature::Wardrobe,unsupported.empty()?CompatibilityState::Waiting:CompatibilityState::Blocked,
                         unsupported.empty()?issue:unsupported+" ("+issue+")");
@@ -441,13 +455,15 @@ static void observeWardrobeActor(void* actor) noexcept {
     LOG("Wardrobe actor witch=%d actor=%p control=%p customization=%p appearance_table=%p renderer=%p.",identity.witch,actor,reinterpret_cast<void*>(control),reinterpret_cast<void*>(customization),reinterpret_cast<void*>(pointerGuard(customization+0x138)),reinterpret_cast<void*>(pointerGuard(control+0x130)));
     }catch(...){LOG_ERR("Wardrobe could not record an active game renderer.");}
 }
-WardrobeProbeStatus wardrobeProbeStatus(){
-    // An unchecked Spouse Overhaul or Character Creator needs no warning while the outfit and underwear checks pass with it.
+LiveCheck loadedOutfitCheck(){
     auto& runtime=Runtime::get();
-    const bool passed=runtime.featureCompatibility(Feature::Wardrobe).state==CompatibilityState::Ready&&
-        runtime.featureCompatibility(Feature::Underwear).state==CompatibilityState::Ready;
+    return outfitCheck(runtime.featureCompatibility(Feature::Wardrobe).state,runtime.featureCompatibility(Feature::Underwear).state,outfitFunctionsFailing());
+}
+WardrobeProbeStatus wardrobeProbeStatus(){
+    // An unlisted Spouse Overhaul or Character Creator needs a warning only when the outfit or underwear checks fail with it.
+    const bool failed=loadedOutfitCheck()==LiveCheck::Failed;
     std::lock_guard<std::mutex> guard(mutex);
-    return {refreshReady.load(),refreshMask.load()!=0,refreshStatus,passed?std::string{}:appearanceWarning};
+    return {refreshReady.load(),refreshMask.load()!=0,refreshStatus,failed?appearanceWarning:std::string{}};
 }
 bool requestWardrobeRefresh(int target,std::string& error){
     if(!refreshReady||target< -1||target>5){error="Outfit refresh is unavailable.";return false;}

@@ -11,7 +11,7 @@ namespace hex {
 // F.A.P.S does); until then, and where the code differs, 2.06's values.
 struct UploadLayout{uint32_t modelPalette=0x2bc,uploadStream=0x3e8,meshRecord=0x80,partRecord=0x7c;};
 UploadLayout uploadLayout();
-struct ActorIdentity {int witch=-1;uint32_t recordKey=0;char name[96]{};uintptr_t actor=0;};
+struct ActorIdentity {int witch=-1;uint32_t recordKey=0;char name[96]{};uintptr_t actor=0;bool northernLook=false;};  // northernLook: Bari in the north, who has a body of her own
 struct PosePart {
     uintptr_t part=0;
     uintptr_t skeleton=0;

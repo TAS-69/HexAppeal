@@ -25,6 +25,7 @@
 
 extern "C" {
 void* HexWardrobeApplyContinuation=nullptr;
+uint32_t HexWardrobeApplyReplay=0,HexWardrobeApplyFrame=0;
 void HexWardrobeApplyStock(uintptr_t node,void* removals,void* additions,uint8_t flag);
 }
 
@@ -41,6 +42,7 @@ bool refreshApplyAppearance(bool beforeWrite);
 std::array<uint64_t,6> armed{};
 std::array<uint64_t,6> appliedGeneration{};
 std::array<std::string,6> witchDetail{};
+std::array<uint64_t,6> witchChecked{};  // when each was last looked at in the world
 std::array<std::string,6> choiceErrors{};
 std::string detail="Wardrobe integration is not ready.";
 std::string slotTransportIssue="The equipment slot functions have not been checked yet.";
@@ -872,21 +874,24 @@ bool checkApplyAppearance(std::string& issue){
         issue="This Crimson Desert build has no validated native outfit application layout.";
         return false;
     }
-    constexpr size_t replayedPrologueSize=15;
-    unsigned char pipelineTail[]={0x48,0x89,0x4c,0x24,0x08,0x55,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,
-        0x48,0x8d,0xac,0x24,0x90,0xe4,0xff,0xff,0xb8,0x70,0x1c,0x00,0x00,0xe8};
-    if(layout->expandedRecords){pipelineTail[21]=0xe2;pipelineTail[26]=0x1e;}
+    const appearance::ApplyPrologue stock(layout->expandedRecords);
     auto* entry=reinterpret_cast<unsigned char*>(base+layout->applyAppearance);
-    auto* continuation=entry+replayedPrologueSize;
-    unsigned char actual[sizeof pipelineTail]{};
-    if(!creation::ExecutableAddress(continuation)||!creation::Read(continuation,actual,sizeof actual)||
-        std::memcmp(actual,pipelineTail,sizeof actual)!=0){
-        HexWardrobeApplyContinuation=nullptr;
-        issue=appearance::entryIssue(entry,"The game's outfit application continuation");
+    const auto live=appearance::inspectApplyEntry(entry,stock);
+    static std::string reported;
+    const auto seen=live.bytes.empty()?live.found:live.found+"; bytes "+live.bytes;
+    if(const auto state=std::to_string(live.resume)+seen;state!=reported){
+        reported=state;
+        if(!live.resume)LOG_ERR("Wardrobe can't use the game's outfit function: %s.",seen.c_str());
+        else if(!live.found.empty())LOG("Another mod hooks the game's outfit function; Hex Appeal joins the game's code at +%zu: %s.",live.resume,seen.c_str());
+        Runtime::get().reportNote("Outfit function",live.found.empty()?std::string{}:(live.resume?"joined at +"+std::to_string(live.resume):std::string("unusable"))+": "+seen);
+    }
+    const bool first=!HexWardrobeApplyContinuation;
+    appearance::joinApplyEntry(entry,stock,live);
+    if(!live.resume){
+        issue="The game's outfit function "+live.blocker+(live.bytes.empty()?"":" ("+live.found+")")+". Hex Appeal keeps checking. If this stays, please use Save report in the Log tab and send the file.";
         return false;
     }
-    if(!HexWardrobeApplyContinuation)LOG("Wardrobe outfit writes use Hex Appeal's native outfit application continuation.");
-    HexWardrobeApplyContinuation=continuation;
+    if(first)LOG("Wardrobe outfit writes use Hex Appeal's native outfit application continuation.");
     return true;
 }
 bool checkOutfitCleanup(std::string& issue){
@@ -903,8 +908,11 @@ bool checkOutfitCleanup(std::string& issue){
         issue=appearance::entryIssue(release,"The game's outfit part reference release");
     return issue.empty();
 }
+std::atomic<uint64_t> outfitFailingSince{0};  // when the outfit functions stopped passing their check, or 0
 void reportWardrobeReadiness(){
     auto& runtime=Runtime::get();
+    if(engineReady&&slotTransportReady)outfitFailingSince=0;
+    else noteOutfitFailure();
     const bool visibilityReady=underwearStatus(-1).ready;
     if(writesAllowed&&engineReady&&slotTransportReady&&slotStoreReady){
         runtime.reportCompatibility(Feature::Wardrobe,CompatibilityState::Ready,
@@ -958,6 +966,11 @@ bool refreshApplyAppearance(bool beforeWrite){
     return engineReady;
 }
 uint32_t refreshDelay(){const auto ini=Runtime::get().iniFile();return std::clamp<uint32_t>(GetPrivateProfileIntW(L"Wardrobe",L"RefreshDelayMs",500,ini.c_str()),100,10000);}
+}
+void noteOutfitFailure(){if(!outfitFailingSince)outfitFailingSince=GetTickCount64();}
+bool outfitFunctionsFailing(){
+    const auto since=outfitFailingSince.load();
+    return since&&GetTickCount64()-since>=15000;
 }
 bool initializeNativeWardrobe(std::string& error){
     auto& runtime=Runtime::get();std::lock_guard<std::mutex> lock(mutex);
@@ -1016,6 +1029,7 @@ void observeNativeWardrobeInteraction(uintptr_t actor,int witch) noexcept {
         if(!lock||!writesAllowed)return;
         WardrobeSnapshot snapshot;
         const char* issue=nullptr;
+        witchChecked[witch]=GetTickCount64();
         if(!captureObservedWitch(actor,witch,snapshot,&issue)){
             witchDetail[witch]=issue;
             return;
@@ -1039,6 +1053,7 @@ void tickNativeWardrobe(uintptr_t actor,int witch,uint64_t observedAt){
     auto& status=witchDetail[witch];
     WardrobeSnapshot snapshot;
     const char* issue=nullptr;
+    witchChecked[witch]=observedAt;
     if(!captureObservedWitch(actor,witch,snapshot,&issue)){
         status=issue;
         return;
@@ -1349,7 +1364,7 @@ bool openSavedWardrobe(int witch,std::string& error){
     if(!slotTransportReady){error=slotTransportIssue;return false;}
     const auto& worn=wornOutfits[witch];
     if(!wardrobeActorRecentlySeen(GetTickCount64(),worn.seen)){
-        error=witchDetail[witch].empty()?"Bring the character into view so Wardrobe can capture the outfit.":witchDetail[witch];
+        error=wardrobeWaitReason(GetTickCount64(),witchChecked[witch],witchDetail[witch]);
         return false;
     }
     if(spouseState.usesCombatLook(worn.spouseNpc)){

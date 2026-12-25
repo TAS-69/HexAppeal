@@ -105,6 +105,11 @@ void Runtime::reportCompatibility(Feature feature,CompatibilityState state,const
     const auto* level=state==CompatibilityState::Blocked?"error":state==CompatibilityState::Ready?"ok":"info";
     ml::Log::Write(level,"%s / %s: %s",featureName(feature),compatibilityLabel(state),detail.c_str());
 }
+void Runtime::reportNote(const std::string& title,const std::string& detail){
+    std::lock_guard<std::mutex> lock(compatibilityMutex);
+    if(detail.empty())reportNotes.erase(title);
+    else reportNotes[title]=detail;
+}
 void Runtime::reportSkinToneFailure(const std::string& detail){
     std::lock_guard<std::mutex> lock(compatibilityMutex);
     skinToneError=detail;
@@ -138,6 +143,10 @@ std::string Runtime::diagnosticReport(const std::string& graphics){
     };
     out<<"Wardrobe updates / last "<<age(wardrobeTickAt.load())<<"; loaded-actor scan "<<age(wardrobeScanAt.load())
        <<" ("<<wardrobeScanActors.load()<<" actors)\n";
+    {
+        std::lock_guard<std::mutex> lock(compatibilityMutex);
+        for(const auto& [title,detail]:reportNotes)out<<title<<" / "<<detail<<'\n';
+    }
     if(const auto issue=gameFeatureIssue();!issue.empty()){
         out<<"Game version / "<<issue<<'\n';
         if(!gameLayoutIssue().empty())out<<"  Lookup stopped at: "<<gameLayoutIssue()<<'\n';
@@ -147,14 +156,15 @@ std::string Runtime::diagnosticReport(const std::string& graphics){
     const std::pair<const char*,const DependencyFile*> files[]={
         {"Crimson Desert",&deps.game},{"Definitive Mod Manager",&deps.manager},{"DMM active file list",&deps.manifest},
         {"Venus Body for Damiane",&deps.venus},{"Instant Surgery",&deps.instant},{"Hex's Hentai Preset / selected preset",&deps.hex},
-        {"Character Creator Enhanced",&deps.creator},{"Two Reasons Body Physics",&deps.physics}};
+        {"Character Creator Enhanced",&deps.creator},{"Spouse Overhaul",&deps.spouse},{"Two Reasons Body Physics",&deps.physics}};
     for(const auto& [name,file]:files){
-        out<<name<<" / "<<(file->valid?(file->verified?"verified":"found"):"unavailable")<<" — "<<file->detail<<'\n';
+        out<<name<<" / "<<(file->valid?(file->verified?"verified":!file->loaded?"not loaded":file->checking?"checking":"found"):"unavailable")<<" — "<<file->detail<<'\n';
         if(!file->path.empty())out<<"  "<<file->path.u8string()<<'\n';
     }
     out<<"\nBody and visibility by witch\n"<<deps.bodyDetail<<'\n';
     if(!deps.bodySkipped.empty())out<<deps.bodySkipped<<'\n';
     if(!deps.bodyNote.empty())out<<deps.bodyNote<<'\n';
+    if(const auto names=witchNames(deps.checkingBodyWitches);!names.empty())out<<"Bodies not checked yet: "<<names<<(deps.bodiesRemounted?" (mounted while the game was running)":"")<<'\n';
     out<<"Witch skin match: "<<(skinToneAtStartup?(skinToneFailed.load()?"unavailable":"on"):"off")
        <<" / "<<skinToneApplied.load()<<" of "<<skinTonePrepared.load()<<" skin routes loaded\n";
     if(skinToneFailed){const auto issue=skinToneFailure();if(!issue.empty())out<<"  "<<issue<<'\n';}

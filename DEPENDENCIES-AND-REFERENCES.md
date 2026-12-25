@@ -31,7 +31,7 @@ The Dancer outfit integration, supplied-colour bindings, dependency discovery an
 | **Kasprutz — Damiane Armor Refit Pack for VENUS BODY, No Panties 2.5** | Inspected the mounted shared boot and underwear routes to isolate conflicts. Witch-only original/refitted resources now use private paths. Its files remain unchanged and are neither copied into the release nor required. The inspected base underwear still exposes one combined part. |
 | **Definitive Mod Manager** | External install/mount manager and loaded runtime/manifest. My own reader checks active resource routes and configured storage. DMM executables/parser code are not bundled. The current adapter does not guarantee other managers' formats. |
 
-For Spouse Overhaul and Character Creator, my adapter inspects loaded module identity and appearance-hook destinations. An unverified file version produces a compatibility warning until, from 1.2.2, the outfit and underwear checks pass with it loaded; native signatures, bounded executable hook chains, live actor ownership and assembly acknowledgement remain separate operation checks. It neither edits their files nor copies their implementation.
+For Spouse Overhaul and Character Creator, my adapter inspects loaded module identity and appearance-hook destinations. From 1.2.3, a file version that isn't on the tested list gives a compatibility warning only if the outfit or underwear checks fail with it loaded; native signatures, bounded executable hook chains, live actor ownership and assembly acknowledgement remain separate operation checks. It neither edits their files nor copies their implementation.
 
 ## Openly licensed code and tools
 

@@ -1,17 +1,23 @@
 # Dependency compatibility
 
-The dependency checks separate the installed version from the checks needed to use each feature. A new hash produces an **Unverified** warning. Readable files and a passing native interface remain usable. From 1.2.0, a new Instant Surgery (original or Remake) or Two Reasons Body Physics version shows **Compatible** instead, without a warning, once it passes the live checks below. From 1.2.2 so do Crimson Desert itself, Character Creator and Spouse Overhaul. Crimson Desert shows **Checking** while Hex Appeal is still learning or checking a version of it. Failed requirements produce a **Blocked** state with the specific reason. Version 1.0.1 also checks the selected witch body independently of Venus Body for Damiane installed for Damiane.
+The dependency checks separate the installed version from the checks needed to use each feature. A version on Hex Appeal's tested list shows **Verified** at once. From 1.2.3, any other version shows **Checking** until Hex Appeal has tried it in your game, and **Verified** once its own check passes (1.2.0 to 1.2.2 called that **Compatible**). Only a version that fails its check, or can't be checked because Instant Surgery isn't working, shows **Unverified** with a warning. Readable files stay usable either way. Failed requirements produce a **Blocked** state with the specific reason. Version 1.0.1 also checks the selected witch body independently of Venus Body for Damiane installed for Damiane.
 
 Open **F9 → Settings → Dependencies & paths**. File rows show which downloads were found and verified. **Feature checks** show whether the active integration is ready. Hover a blocked row or its error icon for the cause.
 
 | Result | What happens |
 | --- | --- |
 | Known file, checks pass | Feature is ready |
-| Unverified file, checks pass | Feature remains usable with the version warning |
-| New Instant Surgery version whose shaping functions are found and pass the neutral-shape self-check | **Compatible**, no warning |
-| New Two Reasons Body Physics version that has taken a shape through the handoff | **Compatible**, no warning |
-| New Crimson Desert version in which every address Hex Appeal needs is found and checked | **Compatible**, no warning. If something is missing, the panel names it and the feature that goes without |
-| New Character Creator or Spouse Overhaul version with which the outfit and underwear checks pass | No warning |
+| New version, not tried yet | **Checking**, no warning. The row says what Hex Appeal is waiting for |
+| New Instant Surgery version whose shaping functions are found and pass the neutral-shape self-check | **Verified** |
+| New Two Reasons Body Physics version that has taken a shape through the handoff | **Verified** |
+| New preset for the HEX slot that Instant Surgery's adapter can read | **Verified** |
+| New Venus Body for Damiane version, once a character who wears it takes a shape | **Verified**. Skin and outfit fit aren't part of this check |
+| Another mod's body or appearance on one witch, once she takes a shape | Its note goes away. Other witches aren't affected |
+| New Crimson Desert version in which every address Hex Appeal needs is found and checked | **Verified**. If something is missing, the panel names it and the feature that goes without |
+| New Character Creator or Spouse Overhaul version with which the outfit and underwear checks pass | **Verified** |
+| New version that is installed but that the game didn't load | **Not loaded**, no warning. The row says so when you hover it |
+| Body mounted while the game is running | **Checking** until you restart: the game keeps drawing the bodies it started with |
+| New version that fails its check | **Unverified** with the version warning. Whatever still works stays usable |
 | File missing, unreadable or wrong basic format | Affected feature is blocked |
 | Native function, export, metadata or ownership check fails | Affected operation is blocked with its actual interface error |
 | Hex's Hentai Preset contains an unsupported setting | HEX is held; VENUS/FLAT and independent controls remain available when their own requirements pass |
@@ -25,14 +31,14 @@ Weight uses the native shaping adapter and needs no outfit dependency. Dancer de
 
 ## What the adapter checks
 
-- The selected mounted witch appearance/body routes must exist and be readable. Venus Body for Damiane is required only for the VENUS body choice; Vanilla validates its own original resources. Unverified readable bodies retain a warning, including the limits of their untested visual fit.
+- The selected mounted witch appearance/body routes must exist and be readable. Venus Body for Damiane is required only for the VENUS body choice; Vanilla validates its own original resources. A readable body Hex Appeal doesn't know is tried on the character who wears it. **Match Damiane's VENUS skin** still needs Venus Body for Damiane 2.6 or 2.7, because other bodies can place their skin differently.
 - Instant Surgery's private shaping adapter checks the expected function signatures and metadata when its file is unverified. It does not guess relocated private structures or call arbitrary matching bytes.
 - Versioned public exports, including `InstantSurgeryDeformPoseV1` and `TwoReasonsEditorPoseAppliedV1`, resolve by name. Their executable address must belong to the loaded plugin. Moving a valid export within that plugin no longer fails a fixed-address comparison.
-- Appearance hooks use bounded chain and executable ownership checks. Actor identity, native outfit records and final assembly acknowledgement still govern writes.
+- Appearance hooks use bounded chain and executable ownership checks. From 1.2.3, Wardrobe joins the game's outfit function after another mod's hook, once the code that follows it matches the game's own. Actor identity, native outfit records and final assembly acknowledgement still govern writes.
 - External presets for the HEX slot accept a UTF-8 BOM, comments and surrounding whitespace. Unknown shape fields, invalid numbers, missing markers and unreadable/oversized files return parsing errors.
 - Base underwear, Wardrobe and Weight report separate checks. Uninitialized features explain a blocked shaping adapter; an independent feature error keeps its own reason.
 
-The native adapter still relies on private interfaces. A future release that changes their layout needs an adapter update. Passing a basic format or native check cannot prove every animation, material, garment fit or future dependency release. **Compatible** means the live checks passed, not that the version was tested. A version without passing live checks keeps its warning until it has been verified.
+The native adapter still relies on private interfaces. A future release that changes their layout needs an adapter update. Passing a basic format or native check cannot prove every animation, material, garment fit or future dependency release. For a version that isn't on the tested list, **Verified** means Hex Appeal's own checks passed in your game. It doesn't mean I've tested that version.
 
 ## Verification
 

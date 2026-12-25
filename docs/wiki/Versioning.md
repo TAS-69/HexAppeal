@@ -1,12 +1,13 @@
 # Releases and versioning
 
-**The current release is 1.2.2.** Every public version is listed below, newest first. The [changelog](../../CHANGELOG.md) has the full notes for each one.
+**The current release is 1.2.3.** Every public version is listed below, newest first. The [changelog](../../CHANGELOG.md) has the full notes for each one.
 
 ## Release history
 
 | Version | Released | Highlights |
 | --- | --- | --- |
-| **1.2.2** | 14 Dec 2026 | Crimson Desert 2.07.01. Hexe Marie and add-on characters get their VENUS body again with DMM 5.6, and skin matching works again. 1.2.1's failure on the Epic Games Store is fixed, but not checked there. Learning a new game version is more reliable, and the menu says when DMM hasn't added the **[HA] Wardrobe** option. Outfits changed while hidden no longer stay invisible. Plugins can be kept in a folder of their own. Source updated, SDK guides refreshed. |
+| **1.2.3** | 25 Dec 2026 | Wardrobe works next to more mods that hook the game's outfit function. Hexe Marie, add-on characters and skin matching wait for DMM when it starts slowly. Wardrobe says when a witch is too far away, and **Save report** says what is on the outfit function. Mod versions show Verified once Hex Appeal's own checks pass. Checked on Crimson Desert 2.07.03. Source updated. |
+| 1.2.2 | 14 Dec 2026 | Crimson Desert 2.07.01. Hexe Marie and add-on characters get their VENUS body again with DMM 5.6, and skin matching works again. 1.2.1's failure on the Epic Games Store is fixed, but not checked there. Learning a new game version is more reliable, and the menu says when DMM hasn't added the **[HA] Wardrobe** option. Outfits changed while hidden no longer stay invisible. Plugins can be kept in a folder of their own. Source updated, SDK guides refreshed. |
 | 1.2.1 | 10 Dec 2026 | Crimson Desert's 10 December 2026 update (Steam): what the update hid is learned from the running game, and Shape, Weight, Wardrobe, the **[HA] Wardrobe** row and the Interact preview work again. Outfit range follows the character you steer. Instant Surgery Remake and Two Reasons Body Physics Remake 1.0.3 checked. |
 | 1.2.0 | 4 Dec 2026 | Shape handoff to Two Reasons Body Physics Remake 1.0.1 and 1.0.2 on 2.06. Instant Surgery Remake 1.0.2 verified. Newer plugin versions show Compatible once they pass live checks. Venus refit finds deeply nested outfit mods and notices updated pieces. Saved outfits reach characters missing from the game's loaded-character list. Source updated. |
 | 1.1.9 | 2 Dec 2026 | Crimson Desert 2.06.01 (Steam) support for the native **[HA] Wardrobe**. Venus Body for Damiane 2.7 verified. Works with Instant Surgery Remake 1.0.1. Source updated. |
@@ -30,9 +31,9 @@
 | 1.0.1 | 18 Nov 2026 | VENUS and Vanilla body choices in one download. Fixes a world-load crash and invisible witches. Wider preset discovery. |
 | 1.0.0 | 16 Nov 2026 | First release: the VENUS body option for the witches, HEX / baseline / FLAT blending, Height and Weight, Hide outfit, Wardrobe and its SDK. |
 
-Each release is one player download, `HexAppeal-<version>.zip`, containing the runtime, both body choices and the default outfit refits. The optional **Source** and **Wardrobe SDK** downloads were published with 1.0.0 to 1.0.4 and again with 1.1.2 and 1.1.3. 1.1.4 to 1.2.1 update the Source and keep the 1.1.3 SDK. 1.2.2 updates both. The 1.1.3 to 1.2.2 releases also have a bundle with the player ZIP, Source, Wardrobe SDK and six [character packs](Character-add-ons.md).
+Each release is one player download, `HexAppeal-<version>.zip`, containing the runtime, both body choices and the default outfit refits. The optional **Source** and **Wardrobe SDK** downloads were published with 1.0.0 to 1.0.4 and again with 1.1.2 and 1.1.3. 1.1.4 to 1.2.1 update the Source and keep the 1.1.3 SDK. 1.2.2 updates both. 1.2.3 updates the Source and keeps the 1.2.2 SDK. The 1.1.3 to 1.2.3 releases also have a bundle with the player ZIP, Source, Wardrobe SDK and six [character packs](Character-add-ons.md).
 
-Superseded downloads stay under Old files on Nexus. Checksums and the verification records ([1.2.2](../VERIFICATION-1.2.2.md), [1.2.1](../VERIFICATION-1.2.1.md), [1.2.0](../VERIFICATION-1.2.0.md), [1.1.9](../VERIFICATION-1.1.9.md), [1.1.8](../VERIFICATION-1.1.8.md), [1.1.7](../VERIFICATION-1.1.7.md), [1.1.6](../VERIFICATION-1.1.6.md), [1.1.5](../VERIFICATION-1.1.5.md), [1.1.4](../VERIFICATION-1.1.4.md), [1.1.3](../VERIFICATION-1.1.3.md), [1.1.2](../VERIFICATION-1.1.2.md), [1.0.2](../VERIFICATION-1.0.2.md), [1.0.1](../VERIFICATION-1.0.1.md), [1.0.0](../VERIFICATION-1.0.0.md)) identify the exact files.
+Superseded downloads stay under Old files on Nexus. Checksums and the verification records ([1.2.3](../VERIFICATION-1.2.3.md), [1.2.2](../VERIFICATION-1.2.2.md), [1.2.1](../VERIFICATION-1.2.1.md), [1.2.0](../VERIFICATION-1.2.0.md), [1.1.9](../VERIFICATION-1.1.9.md), [1.1.8](../VERIFICATION-1.1.8.md), [1.1.7](../VERIFICATION-1.1.7.md), [1.1.6](../VERIFICATION-1.1.6.md), [1.1.5](../VERIFICATION-1.1.5.md), [1.1.4](../VERIFICATION-1.1.4.md), [1.1.3](../VERIFICATION-1.1.3.md), [1.1.2](../VERIFICATION-1.1.2.md), [1.0.2](../VERIFICATION-1.0.2.md), [1.0.1](../VERIFICATION-1.0.1.md), [1.0.0](../VERIFICATION-1.0.0.md)) identify the exact files.
 
 ## How versions are numbered
 

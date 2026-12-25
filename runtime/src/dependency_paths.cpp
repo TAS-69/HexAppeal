@@ -276,10 +276,11 @@ fs::path pluginFile(const fs::path& bin,const wchar_t* name){
 }
 DependencyStatus inspectDependencies(const fs::path& game,const DependencyPaths& paths) {
     DependencyStatus result;result.scanned=true;const auto base=absolute(game,game);
-    const auto nativeFile=[&](const fs::path& path,const char* hash,const char* label){DependencyFile file;file.path=path;file.valid=readableDependency(path);const auto digest=file.valid?sha256(path,true):std::string{};const std::string_view name=label;file.verified=file.valid&&((hash&&digest==hash)||(name=="Crimson Desert"&&checkedGameDigest(digest))||(name=="Character Creator"&&verifiedCreatorVersion(digest))||
+    const auto nativeFile=[&](const fs::path& path,const char* hash,const char* label){DependencyFile file;file.path=path;file.valid=readableDependency(path);const auto digest=file.valid?sha256(path,true):std::string{};const std::string_view name=label;file.verified=file.valid&&((hash&&digest==hash)||(name=="Crimson Desert"&&checkedGameDigest(digest))||(name=="Character Creator"&&verifiedCreatorVersion(digest))||(name=="Spouse Overhaul"&&verifiedSpouseVersion(digest))||
         (name=="Instant Surgery"&&(digest=="4be9e97f9c8c01e7927893f82d0d69c1072c0b79ab77d27de2f898a0601277ae"||    // Instant Surgery Remake 1.0.1
                                    digest=="76cd53464b3fea89addc45312029de4d42c1c3155b20c1e3c17f2a8c85ebda45"||    // and 1.0.2
-                                   digest=="65234dbdd971344689d63764aa225bf598dfe893d43f8933e0dda487528c8607"))||  // and 1.0.3
+                                   digest=="65234dbdd971344689d63764aa225bf598dfe893d43f8933e0dda487528c8607"||    // and 1.0.3
+                                   digest=="9bf160bda128328132cb8e0c2eb6fdbc0311364053bc7667c3875d930500f72b"))||  // and 1.0.4
         (name=="Two Reasons Body Physics"&&(digest=="a9d393cf35bc7698a756a25433a26338c3aca16263380311584d7b76805932e3"||  // Kendoins' Body Physics Remake 1.0.1
                                             digest=="83cc68ce7984c81f37345e9f2c2f7f126f9e3290fa0e40a4a0870a81399f6f30"||    // and 1.0.2
                                             digest=="f7d4011e6273159a2830b98dff290d2a1cf2477859fe6da3bdf63991bcd4dd16")));  // and 1.0.3
@@ -288,6 +289,7 @@ DependencyStatus inspectDependencies(const fs::path& game,const DependencyPaths&
     result.instant=nativeFile(pluginFile(base/L"bin64",L"InstantSurgery.asi"),"92d7cab4e244004ea433d1079c42288a985627fce9cb585844030282e591f009","Instant Surgery");
     result.physics=nativeFile(pluginFile(base/L"bin64",L"BodyPhysics.asi"),"6ed64a5136b3fd8a36fc1a3fcd02e62e102e7d0915f1c184daabd31c588db524","Two Reasons Body Physics");
     result.creator=nativeFile(pluginFile(base/L"bin64",L"CharacterCreator.asi"),"de9b8b3acf79dce35d219cc9daf2f1daf7f6e482950cab389fc2dd4b8f236b32","Character Creator");
+    result.spouse=nativeFile(pluginFile(base/L"bin64",L"SpouseOverhaul.asi"),nullptr,"Spouse Overhaul");
     auto configs=paths.managerConfig.empty()?configCandidates(base):std::vector<fs::path>{absolute(paths.managerConfig,base)};
     for(const auto& config:configs){const auto text=readText(config);if(text.empty())continue;const auto configuredGame=property(text,"gamePath"),mods=property(text,"modsPath");
         if(!configuredGame.empty()&&lower(absolute(fs::u8path(configuredGame),config.parent_path()).u8string())!=lower(base.u8string()))continue;
@@ -393,6 +395,11 @@ DependencyStatus inspectDependencies(const fs::path& game,const DependencyPaths&
         auto parent=body->second.parent_path();for(int i=0;i<16&&!parent.empty();++i){if(lower(parent.filename().u8string())=="mods"){result.searchRoots.push_back(parent);break;}const auto next=parent.parent_path();if(next==parent)break;parent=next;}
     }
     if(!paths.venusBody.empty()&&result.bodyMode!=BodyMode::Vanilla)result.venus=checkedVenus(absolute(paths.venusBody,base));
+    if(body!=routes.end()&&result.bodyMode!=BodyMode::Vanilla){
+        result.venusMounted=result.venus.path==body->second||
+            (result.venus.valid&&sha256(result.venus.path,true)==sha256(body->second,true));  // or a copy of it
+    }
+    {const auto bodies=mountedWitchBodies(routes,game);result.venusBodySlots=bodies.venusSlots;result.mountedBodyFiles=bodies.files;}
     std::vector<fs::path> roots;std::set<std::string> seen;
     for(const auto& root:result.searchRoots)if(directory(root)&&!isOwnModContent(root)&&seen.insert(lower(root.u8string())).second)roots.push_back(root);result.searchRoots=roots;
     if(paths.hexPreset.empty())result.hex=findHexPreset(roots,result.bodyMode);
@@ -421,7 +428,8 @@ DependencyStatus inspectDependencies(const fs::path& game,const DependencyPaths&
     if(result.hex.path.empty())result.hex.detail="Hex's Hentai Preset not found. Set its path to enable HEX.";
     else if(result.hex.valid&&result.bodyMode==BodyMode::Vanilla)result.hex.detail+=" The preset values are applied relative to each witch's original body.";
     result.bodyVerified=result.bodySourceReady()&&verifyMountedDependencies(base,result.manifest.path,result.bodyDetail,result.bodyWarning,&result.unavailableBodyWitches,&result.bodyNote,
-                                                                         &result.witchBodyWarnings,&result.bodySkipped);
+                                                                         &result.slotBodyWarnings,&result.bodySkipped);
+    result.gatherBodyWarnings();
     if(result.bodyMode==BodyMode::Invalid)result.bodyDetail="The mounted witch bodies are missing or mixed. Enable one Hex Appeal body option, remove any stale older entry and remount.";
     if(result.bodyVerified)result.bodyDetail=result.bodyWarning.empty()?(result.bodyMode==BodyMode::Vanilla?"Vanilla body selected explicitly; all seven witch body routes checked. Venus Body for Damiane is not required.":"Venus Body for Damiane and witch body routes verified in the active file list."):result.bodyWarning;
     else if(result.bodyMode==BodyMode::Live)result.bodyDetail="Shape checks each character's live body and outfit skeletons before applying.";

@@ -148,6 +148,12 @@ int wmain(int argc,wchar_t** argv){
               e.commitDisplay==0x1347461&&ia.alternateFocusLists[2]==0xb5e509,"Steam 2.07.01 resolves its addresses");
         relinkedCopy(image,result);
     }
+    if(hex::steam20703(result.layout.timeStamp,result.layout.imageSize,result.layout.checkSum)){
+        // Steam 2.07.03: the addresses it ran with in game.
+        const auto& e=result.expanded;
+        check(learnsInGame&&e.poseUpload==0x3270aa0&&e.menuDisplay==0x1340530&&e.menuCommit==0x1348c20&&
+              e.chooseCaller==0x133d351&&e.commitDisplay==0x1349781,"Steam 2.07.03 resolves its addresses");
+    }
     bool compared=false;std::string detail;
     const bool same=hex::signaturesMatchSource(result,compared,detail);
     if(!same)std::fprintf(stderr,"%s\n",detail.c_str());

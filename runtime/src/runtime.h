@@ -4,6 +4,7 @@
 #include <string>
 #include <atomic>
 #include <mutex>
+#include <map>
 #include <memory>
 #include "model.h"
 #include "mounted_dependencies.h"
@@ -69,6 +70,7 @@ struct Runtime {
     std::mutex compatibilityMutex;
     CompatibilitySnapshot compatibility;
     std::string skinToneError;
+    std::map<std::string,std::string> reportNotes;
     bool preview=false;
     uint32_t queuedMask=0;
     std::atomic<uint32_t> requestedRefitMask{0};
@@ -92,6 +94,8 @@ struct Runtime {
     FeatureCompatibility featureCompatibility(Feature feature);
     CompatibilitySnapshot compatibilityStatus();
     void reportCompatibility(Feature feature,CompatibilityState state,const std::string& detail);
+    // A line for Save report; an empty detail takes it out again.
+    void reportNote(const std::string& title,const std::string& detail);
     void reportSkinToneFailure(const std::string& detail);
     std::string skinToneFailure();
     std::string diagnosticReport(const std::string& graphics={});

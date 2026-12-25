@@ -42,7 +42,7 @@ uintptr_t ptr(uintptr_t p,size_t off){return p?*reinterpret_cast<const uintptr_t
 uint32_t word(uintptr_t p,size_t off){return p?*reinterpret_cast<const uint32_t*>(p+off):0;}
 bool resolveCharacter(const char* name,uintptr_t actor,ActorIdentity& output,int (*addonLookup)(std::string_view)){
     for(const auto& row:identities)if(_stricmp(name,row.name)==0){
-        output={};output.witch=row.witch;output.recordKey=row.key;output.actor=actor;
+        output={};output.witch=row.witch;output.recordKey=row.key;output.actor=actor;output.northernLook=row.key==1001091;
         strcpy_s(output.name,name);
         return true;
     }
@@ -69,6 +69,7 @@ bool gameIdentity(void* actor,ActorIdentity& output,int (*addonLookup)(std::stri
     const auto witch=wardrobeWitchForAppearance(appearance);
     if(witch>=0&&size_t(witch)<witches.size()){
         output={};output.witch=witch;output.actor=address;
+        output.northernLook=!_stricmp(appearance,"character/appearance/3_npc/cd_npc_north/cd_nhw_north/cd_nhw_north_20026.app_xml");
         strcpy_s(output.name,witches[witch].name);
         return true;
     }

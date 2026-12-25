@@ -20,10 +20,10 @@ Use a manual file/folder path when detection misses a dependency. Clear that fie
 
 | Status | What happens |
 | --- | --- |
-| Checked reference | Feature available when its live interface is ready |
-| **Compatible**: an unlisted version that passed Hex Appeal's live checks | Feature available, no warning |
-| **Checking**: Hex Appeal is still learning or checking this game version | Features start once it's done, usually while the world loads |
-| Readable, unverified version | Amber warning and hoverable **!**; usage remains allowed |
+| **Verified**: a version I've tested, or one that passed Hex Appeal's own checks in your game | Feature available, no warning |
+| **Checking**: Hex Appeal hasn't finished with this version | No warning. The game's own check usually ends while the world loads. A body is checked when its character takes a shape |
+| **Not loaded**: a version I haven't tested is there, but the game didn't load it | Hex Appeal can't check it. What needs it stays off. A tested version shows **Verified** even then, so look at **Feature checks** too |
+| **Unverified**: a version that failed Hex Appeal's check, or couldn't be checked because Instant Surgery isn't working | Amber warning and hoverable **!**; usage remains allowed |
 | Missing install, wrong or unreadable path | Affected feature disabled; correct the path/install |
 | Actual native interface failure | Operation rejected with an error; other usable controls remain available |
 

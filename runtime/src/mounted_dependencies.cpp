@@ -14,15 +14,19 @@
 
 namespace hex {
 namespace {
-struct BodyAppearance {const char* path;const char* vanilla;int witch;bool stockUsesDamiane=false;};
+struct BodyAppearance {const char* path;const char* vanilla;int witch;uint32_t slot;bool stockUsesDamiane=false;};
 constexpr BodyAppearance bodyAppearances[]={
-    {"character/appearance/2_mon/cd_m0001_00_twofeet/cd_m0001_00_phw_north/cd_m0001_00_phw_north_44001.app_xml","hvw_00_nude_00_0001",5},
-    {"character/appearance/3_npc/cd_npc_north/cd_nhw_north/cd_nhw_north_20026.app_xml","hvw_00_nude_00_0301",1},
-    {"character/appearance/3_npc/cd_npc_south/cd_nhw_south/cd_nhw_south_20165.app_xml","hvw_00_nude_00_0001",2},
-    {"character/appearance/3_npc/cd_npc_south/cd_nhw_south/cd_nhw_south_20166.app_xml","hvw_00_nude_00_0001",0},
-    {"character/appearance/3_npc/cd_npc_south/cd_nhw_south/cd_nhw_south_20167.app_xml","hvw_00_nude_00_0001",1},
-    {"character/appearance/3_npc/cd_npc_south/cd_nhw_south/cd_nhw_south_20168.app_xml","hvw_00_nude_00_0001",3},
-    {"character/appearance/3_npc/cd_npc_south/cd_nhw_south/cd_nhw_south_20169.app_xml","hvw_00_nude_00_0001_damian",4,true}};
+    {"character/appearance/2_mon/cd_m0001_00_twofeet/cd_m0001_00_phw_north/cd_m0001_00_phw_north_44001.app_xml","hvw_00_nude_00_0001",5,5},
+    {"character/appearance/3_npc/cd_npc_north/cd_nhw_north/cd_nhw_north_20026.app_xml","hvw_00_nude_00_0301",1,1},
+    {"character/appearance/3_npc/cd_npc_south/cd_nhw_south/cd_nhw_south_20165.app_xml","hvw_00_nude_00_0001",2,2},
+    {"character/appearance/3_npc/cd_npc_south/cd_nhw_south/cd_nhw_south_20166.app_xml","hvw_00_nude_00_0001",0,0},
+    {"character/appearance/3_npc/cd_npc_south/cd_nhw_south/cd_nhw_south_20167.app_xml","hvw_00_nude_00_0001",1,6},
+    {"character/appearance/3_npc/cd_npc_south/cd_nhw_south/cd_nhw_south_20168.app_xml","hvw_00_nude_00_0001",3,3},
+    {"character/appearance/3_npc/cd_npc_south/cd_nhw_south/cd_nhw_south_20169.app_xml","hvw_00_nude_00_0001_damian",4,4,true}};
+// The model an original-witch body prefab draws.
+std::string originalModel(const std::string& prefab){
+    return "character/model/ha_p/2_phw/nude/"+(prefab=="hvw_00_nude_00_0301"?std::string("hvw_00_nude_00_0002"):prefab)+".pac";
+}
 constexpr auto npcUnderwearPrefab="phw_00_nude_00_0001_damian_lnw";
 constexpr auto npcUnderwearPrefabPath="character/bin__/prefab/1_pc/02_phw/nude/phw_00_nude_00_0001_damian_lnw.prefab";
 constexpr auto npcUnderwearMetadataPath="character/prefab/1_pc/02_phw/nude/phw_00_nude_00_0001_damian_lnw.prefabdata_xml";
@@ -110,12 +114,12 @@ bool cloneUnderwearPathCleared(const std::string& prefab){
     return size>0&&size<=512&&size<=prefab.size()-pathStart&&
         prefab.find_first_not_of('\0',pathStart)>=pathStart+size;
 }
-// sharesVenusModel reports a clone that draws the mounted Venus Body for Damiane model itself,
-// such as a copy of the Damiane prefab whose only change is its underwear part.
+// model receives the route of the model the clone draws. That can be the mounted Venus Body for Damiane itself,
+// as in a copy of the Damiane prefab whose only change is its underwear part.
 bool mountedPhwBodyClone(const std::map<std::string,std::filesystem::path>& routes,const std::string& prefabName,std::filesystem::path* remover=nullptr,
-                         bool* sharesVenusModel=nullptr){
+                         std::string* model=nullptr){
     constexpr auto root="character/bin__/prefab/";
-    if(sharesVenusModel)*sharesVenusModel=false;
+    if(model)model->clear();
     const auto name=lowerAscii(prefabName);
     if(name.empty()||name.size()>96||name==venusPrefab||name==npcUnderwearPrefab||name==isolatedVenusPrefab||
        name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")!=std::string::npos)return false;
@@ -143,11 +147,11 @@ bool mountedPhwBodyClone(const std::map<std::string,std::filesystem::path>& rout
     if(!sameRig)return false;
     auto modelRoute=modelMatch.str();
     std::transform(modelRoute.begin(),modelRoute.end(),modelRoute.begin(),[](unsigned char c){return char(std::tolower(c));});
-    if(const auto model=routes.find(modelRoute);model!=routes.end()){
-        if(!readableDependency(model->second,"PAR "))return false;
+    if(const auto mounted=routes.find(modelRoute);mounted!=routes.end()){
+        if(!readableDependency(mounted->second,"PAR "))return false;
     }else if(modelRoute!=venusModelPath&&modelRoute!="character/model/1_pc/2_phw/nude/phw_00_nude_00_0001.pac")return false;
     if(remover&&cloneUnderwearPathCleared(data))*remover=prefab->second;
-    if(sharesVenusModel)*sharesVenusModel=modelRoute==venusModelPath;
+    if(model)*model=modelRoute;
     return true;
 }
 }
@@ -285,6 +289,47 @@ BodyMode mountedBodyMode(const std::map<std::string,std::filesystem::path>& rout
                          std::vector<MountedBodyIssue>* issues,const std::filesystem::path& game){
     return classifyBodyRoutes(routes,cloneWitches,unavailableWitches,issues,game);
 }
+MountedBodies mountedWitchBodies(const std::map<std::string,std::filesystem::path>& routes,const std::filesystem::path& game){
+    MountedBodies result;
+    if(!routes.empty())result.files="mounted\n";  // a list without any body in it is known too
+    const auto note=[&](const std::string& route){
+        const auto file=routes.find(route);
+        if(file!=routes.end())result.files+=route+' '+sha256(file->second,true)+'\n';
+    };
+    // Without a mounted prefab the game's own is used, which draws the Venus model's path.
+    const auto drawsVenus=[&](const char* path){
+        const auto prefab=routes.find(path);
+        return prefab==routes.end()||lowerAscii(readMountAsset(prefab->second)).find(venusModelPath)!=std::string::npos;
+    };
+    bool meshRemoved=false;
+    const bool shared=drawsVenus(venusPrefabPath),npcUnderwear=npcUnderwearReady(routes,meshRemoved);
+    const bool isolated=drawsVenus(isolatedVenusPrefabPath);
+    // A local skin package draws its own copy of the Venus model.
+    const auto mountedModel=routes.find(venusModelPath),privateModel=routes.find(isolatedVenusModelPath);
+    const bool isolatedCopy=mountedModel!=routes.end()&&privateModel!=routes.end()&&sha256(mountedModel->second,true)==sha256(privateModel->second,true);
+    for(const auto* path:{isolatedVenusModelPath,venusModelPath,venusPrefabPath,npcUnderwearPrefabPath,isolatedVenusPrefabPath})note(path);
+    for(const auto& row:bodyAppearances){
+        const auto found=routes.find(row.path);
+        const auto body=found==routes.end()?std::string{}:appearanceBody(found->second);
+        std::string model;
+        if(found==routes.end()?checkedStockDamianeAppearance(row,game):body==venusPrefab)model=shared?venusModelPath:"";
+        else if(body==npcUnderwearPrefab)model=npcUnderwear?venusModelPath:"";
+        else if(body==isolatedVenusPrefab)model=isolated||isolatedCopy?venusModelPath:isolatedVenusModelPath;
+        else if(body==row.vanilla)model=originalModel(body);
+        else mountedPhwBodyClone(routes,body,nullptr,&model);
+        note(row.path);
+        if(model==venusModelPath)result.venusSlots|=1u<<row.slot;
+        else if(!model.empty())note(model);
+    }
+    return result;
+}
+void DependencyStatus::gatherBodyWarnings(){
+    for(auto& text:witchBodyWarnings)text.clear();
+    for(size_t slot=0;slot<bodySlotCount;++slot){
+        auto& all=witchBodyWarnings[slotWitch(slot)];const auto& own=slotBodyWarnings[slot];
+        if(!own.empty()&&all.find(own)==std::string::npos)all+=(all.empty()?"":"\n\n")+own;
+    }
+}
 bool mountedDamianeVenus(const std::map<std::string,std::filesystem::path>& routes){
     const auto appearance=routes.find("character/appearance/1_pc/2_phw/cd_phw_damian/cd_phw_damian_00000.app_xml");
     if(appearance!=routes.end()&&appearanceBody(appearance->second)!=venusPrefab)return false;
@@ -297,6 +342,11 @@ bool mountedDamianeVenus(const std::map<std::string,std::filesystem::path>& rout
     return body!=routes.end()&&!isOwnModContent(body->second)&&readableDependency(body->second,"PAR ")&&
         venusBodyVersion(sha256(body->second,true));
 }
+std::string witchNames(uint32_t mask){
+    std::string names;
+    for(size_t i=0;i<witches.size();++i)if(mask&(1u<<i))names+=(names.empty()?"":", ")+std::string(witches[i].name);
+    return names;
+}
 std::string unverifiedDependency(const char* name){return std::string("This version of ")+name+" has not been verified. Functionality is not guaranteed. You can still use these controls.";}
 bool readableDependency(const std::filesystem::path& path,const char* signature){if(path.empty())return false;auto name=std::filesystem::absolute(path).lexically_normal().wstring();if(name.rfind(L"\\\\?\\",0)!=0)name=name.rfind(L"\\\\",0)==0?L"\\\\?\\UNC\\"+name.substr(2):L"\\\\?\\"+name;std::ifstream in(std::filesystem::path(name),std::ios::binary);if(!in)return false;char header[4]{};in.read(header,sizeof header);return in.gcount()>0&&(!signature||(in.gcount()==4&&!std::memcmp(header,signature,4)));}
 bool verifyMountedDependencies(const std::filesystem::path& game,std::string& error) {
@@ -306,11 +356,11 @@ bool verifyMountedDependencies(const std::filesystem::path& game,const std::file
     std::string warning;return verifyMountedDependencies(game,manifest,error,warning);
 }
 bool verifyMountedDependencies(const std::filesystem::path& game,const std::filesystem::path& manifest,std::string& error,std::string& warning,uint32_t* unavailableWitches,std::string* note,
-                               std::array<std::string,6>* witchWarnings,std::string* skipped) {
+                               std::array<std::string,bodySlotCount>* slotWarnings,std::string* skipped) {
     error.clear();warning.clear();
     if(unavailableWitches)*unavailableWitches=0;
     if(note)note->clear();
-    if(witchWarnings)for(auto& text:*witchWarnings)text.clear();
+    if(slotWarnings)for(auto& text:*slotWarnings)text.clear();
     if(skipped)skipped->clear();
     // Warnings accumulate. A witch's own appearance or body is reported for her alone when the
     // caller asks for per-witch warnings, so it no longer marks every character's controls.
@@ -319,8 +369,8 @@ bool verifyMountedDependencies(const std::filesystem::path& game,const std::file
         if(!out.empty())out+="\n\n";
         out+=text;
     };
-    const auto witchWarning=[&](int witch,const std::string& text){
-        if(witchWarnings&&witch>=0&&witch<int(witchWarnings->size()))append((*witchWarnings)[witch],text);
+    const auto witchWarning=[&](uint32_t slot,const std::string& text){
+        if(slotWarnings)append((*slotWarnings)[slot],text);
         else append(warning,text);
     };
     bool version=false;
@@ -351,8 +401,10 @@ bool verifyMountedDependencies(const std::filesystem::path& game,const std::file
         if(found==routes.end()||isOwnModContent(found->second)||!readableDependency(found->second,"PAR ")) {
             error="The mounted Venus Body for Damiane path is missing, unreadable or not a PAC file. Check body priority and remount.";return false;
         }
-        if(!venusBodyVersion(sha256(found->second,true)))append(warning,unverifiedDependency("Venus Body for Damiane"));
+        // No witch draws the second path, so its version doesn't matter here.
+        if(path==bodyPaths[0]&&!venusBodyVersion(sha256(found->second,true)))append(warning,unverifiedDependency("Venus Body for Damiane"));
     }
+    std::set<std::string> unlistedOriginals;
     if(mode==BodyMode::Vanilla){
         const std::pair<const char*,const char*> bodies[]={
             {"hvw_00_nude_00_0001","d51fb429448e147d0eabd512f092a8e7b99524ba24ad183ed231fee1e14da7bb"},
@@ -361,7 +413,7 @@ bool verifyMountedDependencies(const std::filesystem::path& game,const std::file
         for(const auto& row:bodies){
             const auto path="character/model/ha_p/2_phw/nude/"+std::string(row.first)+".pac";const auto body=routes.find(path);
             if(body==routes.end()||!readableDependency(body->second,"PAR ")){error="A mounted original-witch body is missing or unreadable. Reinstall the Vanilla option and remount.";return false;}
-            if(sha256(body->second,true)!=row.second)append(warning,unverifiedDependency("the original-witch body resource"));
+            if(sha256(body->second,true)!=row.second)unlistedOriginals.insert(path);
             for(const auto& resource:{"character/modelproperty/ha_p/2_phw/nude/"+std::string(row.first)+".pac_xml","character/bin__/meshphysics/ha_p/2_phw/nude/"+std::string(row.first)+".hkx"}){
                 const auto found=routes.find(resource);if(found==routes.end()||!readableDependency(found->second)){error="Original-witch body metadata or physics is missing. Reinstall the Vanilla option and remount.";return false;}
             }
@@ -396,26 +448,27 @@ bool verifyMountedDependencies(const std::filesystem::path& game,const std::file
         const bool usesNpcUnderwear=npcUnderwear&&body==npcUnderwearPrefab;
         if(isolatedVenus&&body==isolatedVenusPrefab)continue;
         const auto* selectedBody=mode==BodyMode::Vanilla?appearance.vanillaName:venusPrefab;
-        const int witch=bodyAppearances[index].witch;
+        const int witch=bodyAppearances[index].witch;const auto slot=bodyAppearances[index].slot;
+        if(body==selectedBody&&unlistedOriginals.count(originalModel(body)))witchWarning(slot,unverifiedDependency("the original-witch body resource"));
         if(body!=selectedBody&&!usesNpcUnderwear){
-            bool sharesVenusModel=false;
-            if(!mountedPhwBodyClone(routes,body,nullptr,&sharesVenusModel)){
+            std::string model;
+            if(!mountedPhwBodyClone(routes,body,nullptr,&model)){
                 error="A witch appearance does not use a compatible body. Check the selected body option and remount.";return false;
             }
             if(mode==BodyMode::Vanilla)mountedMidpoint|=1u<<witch;
             // A VENUS clone that draws the checked Venus model with the same rig is that body;
             // only its underwear part differs, which the underwear provider already reports.
-            if(!(mode==BodyMode::Venus&&sharesVenusModel))witchWarning(witch,unverifiedDependency("the mounted witch body replacement"));
+            if(!(mode==BodyMode::Venus&&model==venusModelPath))witchWarning(slot,unverifiedDependency("the mounted witch body replacement"));
             continue;
         }
         const auto digest=sha256(found->second,true);
         if(usesNpcUnderwear){
             if(mode==BodyMode::Vanilla)mountedMidpoint|=1u<<witch;
             if(!npcUnderwearAssetsVerified||!appearance.npcUnderwearHash||digest!=appearance.npcUnderwearHash)
-                witchWarning(witch,unverifiedDependency("No Underwear – NPCs"));
+                witchWarning(slot,unverifiedDependency("No Underwear – NPCs"));
         }else if(mode==BodyMode::Vanilla?digest!=vanillaHashes[index]:
                   digest!=appearance.hash&&(!appearance.isolatedHash||digest!=appearance.isolatedHash)){
-            witchWarning(witch,unverifiedDependency("the mounted witch appearance replacement"));
+            witchWarning(slot,unverifiedDependency("the mounted witch appearance replacement"));
         }
     }
     if(isolatedVenus){
@@ -424,21 +477,9 @@ bool verifyMountedDependencies(const std::filesystem::path& game,const std::file
         if(alternate!=routes.end()&&current!=routes.end()&&sha256(alternate->second,true)!=sha256(current->second,true))
             append(warning,"The local witch skin package uses a different Venus Body for Damiane model. Rebuild the local package after updating Venus Body for Damiane.");
     }
-    if(mountedMidpoint&&note){
-        *note="Shape uses the mounted replacement body as the midpoint for ";
-        const char* separator="";
-        for(size_t i=0;i<witches.size();++i)if(mountedMidpoint&(1u<<i)){
-            *note+=separator;*note+=witches[i].name;separator=", ";
-        }
-        *note+=".";
-    }
+    if(mountedMidpoint&&note)*note="Shape uses the mounted replacement body as the midpoint for "+witchNames(mountedMidpoint)+".";
     if(unavailableWitches&&*unavailableWitches){
-        std::string text="Shape skipped for ";
-        const char* separator="";
-        for(size_t i=0;i<witches.size();++i)if(*unavailableWitches&(1u<<i)){
-            text+=separator;text+=witches[i].name;separator=", ";
-        }
-        text+=". Check their mounted body in DMM.";
+        std::string text="Shape skipped for "+witchNames(*unavailableWitches)+". Check their mounted body in DMM.";
         // Each skipped witch already shows her own reason; the summary is for ALL CHARACTERS and reports.
         if(skipped)*skipped=std::move(text);
         else append(warning,text);

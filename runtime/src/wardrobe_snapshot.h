@@ -9,6 +9,10 @@ namespace hex {
 inline bool wardrobeActorRecentlySeen(uint64_t now,uint64_t observed){
     return observed&&now>=observed&&now-observed<2000;
 }
+// Why a character's outfit can't be edited yet. Her last status counts only while she is still being checked.
+inline std::string wardrobeWaitReason(uint64_t now,uint64_t checked,const std::string& status){
+    return wardrobeActorRecentlySeen(now,checked)&&!status.empty()?status:"Bring the character into view and closer so Wardrobe can capture the outfit.";
+}
 // Part keys Hex Appeal itself switched off on a renderer. The switch belongs to the key, not to the part that had it:
 // when that part is replaced while hidden, the next part with the key starts out hidden too. Remembering the key lets
 // it be switched on again for whatever is worn then; 1.2.1 remembered only the part, and the new clothes stayed

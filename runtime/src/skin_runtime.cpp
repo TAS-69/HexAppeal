@@ -222,11 +222,22 @@ DWORD WINAPI prepare(LPVOID location){
                 addonPlan.appearances.size());
         }
         if(plan.files.empty())return 0;
+        const auto started=GetTickCount64();
         HMODULE module=nullptr;
-        for(unsigned waited=0;waited<150&&!module;++waited){
+        bool late=false;
+        const auto pause=[&](unsigned milliseconds){
+            Sleep(milliseconds);
+            if(late||GetTickCount64()-started<5000)return;
+            late=true;
+            const std::string note=module?"Waiting for DMM's mounted files. bin64\\dmm\\DmmRuntime.log shows its progress.":
+                "Waiting for DMM's plugin, DmmRuntime.asi, to load.";
+            LOG("%s",note.c_str());
+            runtime.reportNote("Appearance routes",note);
+        };
+        waitForMountedFiles([&]{
             module=GetModuleHandleW(L"DmmRuntime.asi");
-            if(!module)Sleep(20);
-        }
+            return module?MountedFiles::Ready:MountedFiles::Loading;
+        },pause);
         wchar_t modulePath[32768]{};
         if(!module)throw std::runtime_error("DMM did not load its file router.");
         const auto base=reinterpret_cast<uintptr_t>(module);
@@ -241,7 +252,7 @@ DWORD WINAPI prepare(LPVOID location){
         for(const auto& candidate:dmmLayouts)
             if(digest==candidate.digest){layout=&candidate;break;}
         if(!layout){
-            LOG("Unverified DMM runtime version. Checking the mounted skin file records.");
+            LOG("This DMM Runtime version isn't on Hex Appeal's tested list. Checking its mounted file records.");
             // Its own code says where everything is. A row below is only a fallback: another version can have the same
             // lookup at the same place and its tables elsewhere.
             std::ifstream input(modulePath,std::ios::binary);
@@ -261,27 +272,30 @@ DWORD WINAPI prepare(LPVOID location){
         }
         if(!layout)throw std::runtime_error("DMM's mounted file lookup failed the live instruction check.");
         auto* entry=reinterpret_cast<void*>(base+layout->lookup);
-        bool validated=false;
         std::string rejectedRoute;
-        for(unsigned waited=0;waited<100&&!validated;++waited){
+        const auto files=waitForMountedFiles([&]{
             uintptr_t reader=0;
             size_t count=0;
-            if(lookupReady(*layout)&&memoryCopy(reinterpret_cast<const void*>(base+layout->looseReader),&reader,sizeof reader)&&reader==base+layout->looseTable&&
-               memoryCopy(reinterpret_cast<const void*>(base+layout->fileCount),&count,sizeof count)&&count>0){
-                validated=std::all_of(plan.sources.begin(),plan.sources.end(),[&](const auto& route){
-                    const auto sample=routes.find(route);
-                    if(sample!=routes.end()&&validateRecord(reinterpret_cast<Lookup>(entry),sample->first,sample->second))return true;
-                    rejectedRoute=route;
-                    return false;
-                });
-            }
-            if(!validated)Sleep(15);
-        }
-        if(!validated){
+            if(!lookupReady(*layout))return MountedFiles::Refused;
+            if(!memoryCopy(reinterpret_cast<const void*>(base+layout->looseReader),&reader,sizeof reader)||reader!=base+layout->looseTable||
+               !memoryCopy(reinterpret_cast<const void*>(base+layout->fileCount),&count,sizeof count)||!count)return MountedFiles::Loading;
+            const bool matched=std::all_of(plan.sources.begin(),plan.sources.end(),[&](const auto& route){
+                const auto sample=routes.find(route);
+                if(sample!=routes.end()&&validateRecord(reinterpret_cast<Lookup>(entry),sample->first,sample->second))return true;
+                rejectedRoute=route;
+                return false;
+            });
+            return matched?MountedFiles::Ready:MountedFiles::Refused;
+        },pause);
+        if(files!=MountedFiles::Ready){
             if(!lookupReady(*layout))throw std::runtime_error(appearance::entryIssue(entry,"DMM's mounted file lookup"));
-            if(rejectedRoute.empty())throw std::runtime_error("DMM did not initialize its mounted file table in time.");
+            if(files==MountedFiles::Loading)throw std::runtime_error("DMM's mounted files didn't become available. bin64\\dmm\\DmmRuntime.log may say why.");
             throw std::runtime_error("DMM's live file record did not match the mounted skin route "+rejectedRoute+".");
         }
+        runtime.reportNote("Appearance routes",{});
+        if(std::none_of(std::begin(dmmLayouts),std::end(dmmLayouts),[&](const auto& row){return digest==row.digest;}))
+            LOG_OK("DMM Runtime is verified by Hex Appeal's own checks: its mounted files match. SHA256=%s",digest.c_str());
+        if(const auto waited=GetTickCount64()-started;waited>=1500)LOG("DMM's mounted files were ready after a wait of %.1f seconds.",waited/1000.);
         const auto cache=runtime.profiles.parent_path()/L"Skin cache";
         fs::create_directories(cache);
         auto overlay=std::make_unique<Overlay>();
@@ -333,6 +347,7 @@ DWORD WINAPI prepare(LPVOID location){
         }
     }catch(const std::exception& error){
         if(runtime.skinToneAtStartup)runtime.reportSkinToneFailure(error.what());
+        runtime.reportNote("Appearance routes",error.what());
         LOG("Appearance routes: %s",error.what());
     }
     return 0;

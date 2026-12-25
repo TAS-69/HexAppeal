@@ -6,6 +6,7 @@
 #include "pose_access.h"
 #include "pose_observation.h"
 #include "mounted_dependencies.h"
+#include "live_versions.h"
 #include "underwear.h"
 #include "wardrobe.h"
 #include "wardrobe_native.h"
@@ -21,6 +22,8 @@
 #include <atomic>
 #include <cstring>
 #include <map>
+#include <set>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <cstdio>
@@ -105,6 +108,11 @@ struct RuntimeState {
     std::atomic<bool> physicsHandoff{false};
     std::atomic<uint64_t> physicsCallAt{0};
     std::atomic<bool> physicsServed{false};  // Two Reasons has taken a selected shape before physics
+    std::atomic<bool> physicsRefused{false};  // it didn't take one in time, or the handoff couldn't start
+    uint64_t physicsFailingSince=0;  // without the direct upload, under applicationMutex
+    // Body slots on which a shape was applied, and those whose skeleton Instant Surgery refused (see LiveChecks).
+    std::atomic<uint32_t> shapedBodies{0},refusedBodies{0};
+    std::atomic<bool> shapedVenusAddon{false};
     struct PhysicsWait {uint64_t failingSince=0;DWORD seen=0;bool declined=false,served=false;};
     std::map<uintptr_t,PhysicsWait> physicsWaits;  // by actor, under applicationMutex
     // Two Reasons calls the pose export after the upload Hex Appeal checks, so its receipt matches the
@@ -325,6 +333,8 @@ bool updateActor(void* upload,void* model,void* actor,const ActorIdentity& ident
         }
     };
     const auto appliedShape=[&](size_t count){
+        if(!isAddon)s.shapedBodies|=1u<<bodySlot(target,identity.northernLook);
+        else if(addonVenusBodyActive(target))s.shapedVenusAddon=true;
         if(!isAddon)acknowledge(version,target,count);
         else if(s.addonApplied[target-firstAddonCharacter].exchange(version)!=version)
             reportAddonShape(target,addonPose->profileRevision,"Shape active.");
@@ -403,6 +413,11 @@ bool updateActor(void* upload,void* model,void* actor,const ActorIdentity& ident
             if(!isAddon)setStatus(std::string(identity.name)+": physics route observed; original pose match "+(sourcesMatch?"confirmed.":"pending."));
             return false;
         }
+        // Whether Two Reasons asked for this character's pose lately. If it doesn't simulate her, that says nothing about its version.
+        const auto asked=[&]{
+            const auto receipt=s.receipts.lower_bound({actorKey,0});
+            return receipt!=s.receipts.end()&&receipt->first.first==actorKey&&GetTickCount()-receipt->second.tick<5000;
+        };
         if(s.directUpload){
             if(s.uploadedAnimations.size()>64)
                 for(auto it=s.uploadedAnimations.begin();it!=s.uploadedAnimations.end();)
@@ -415,18 +430,23 @@ bool updateActor(void* upload,void* model,void* actor,const ActorIdentity& ident
             }
             else if(!wait.failingSince)wait.failingSince=now;
             else if(now-wait.failingSince>=5000){
-                wait.declined=true;
+                wait.declined=true;if(asked())s.physicsRefused=true;
                 LOG("Two Reasons Body Physics did not take %s's shape within 5 s (source=%d shape=%d applied=%d). Hex Appeal writes it directly.",
                     identity.name,sourcesMatch,versionsMatch,applied);
                 return true;
             }
         }
         if(!sourcesMatch||!versionsMatch||!applied) {
+            if(!s.directUpload&&asked()){
+                const auto now=GetTickCount64();
+                if(!s.physicsFailingSince)s.physicsFailingSince=now;
+                else if(now-s.physicsFailingSince>=5000)s.physicsRefused=true;
+            }
             if(!isAddon)setStatus(std::string(identity.name)+": waiting for the selected body and outfit physics uploads.");
             return !isAddon||versionsMatch;
         }
         for(const auto& part:parts)if(!poseBytesEqual(part.destination,part.source))return true;
-        s.physicsServed=true;
+        s.physicsServed=true;s.physicsFailingSince=0;
         appliedShape(parts.size());return true;
     }
     auto& cache=s.actors[reinterpret_cast<uintptr_t>(actor)];
@@ -456,7 +476,10 @@ bool updateActor(void* upload,void* model,void* actor,const ActorIdentity& ident
             return !isAddon;
         }
         auto& output=outputs.emplace_back();
-        if(!s.engine.deform(part.bones,part.animation,shape,output,error,true)){fail(std::string(identity.name)+": "+error);return !isAddon;}
+        if(!s.engine.deform(part.bones,part.animation,shape,output,error,true)){
+            if(!isAddon)s.refusedBodies|=1u<<bodySlot(target,identity.northernLook);
+            fail(std::string(identity.name)+": "+error);return !isAddon;
+        }
         if(!applyStature(profile,output,output,error)){fail(error);return !isAddon;}
     }
     for(size_t i=0;i<parts.size();++i)if(!poseBytesEqual(parts[i].destination,parts[i].source)) {
@@ -543,7 +566,9 @@ bool surgeryStartupFinished(HMODULE module,DWORD seenAt){
     const auto menu=GetProcAddress(module,"ModHubMenuV1");
     return menu&&callMenu(reinterpret_cast<void*>(menu),0,0)==1;
 }
-bool installGamePoseUpload(){
+// An issue is given only when trying again can help.
+bool installGamePoseUpload(std::string& issue){
+    issue.clear();
     if(!gameLayout().expandedRecords)return false;
     // Found by signature on any 2.06 executable; on the checked Steam build it must be 0x324fd80.
     const auto* found=signatureExpanded();
@@ -560,10 +585,21 @@ bool installGamePoseUpload(){
     const bool surgeryFirst=surgeryLayout().discovered&&observed==appearance::GameEntry::Detoured&&
         appearance::knownJumpTo(entry,L"InstantSurgery.asi");
     if(observed==appearance::GameEntry::Unavailable)setGameFeatureMissing("Shape and Weight","poseUpload's code differs");
-    if(observed!=appearance::GameEntry::Stock&&!surgeryFirst)return false;
+    if(observed!=appearance::GameEntry::Stock&&!surgeryFirst){
+        static std::string reported;
+        if(const auto reason=appearance::entryIssue(entry,"The animation upload");reason!=reported){
+            reported=reason;
+            LOG("Hex Appeal doesn't attach to the animation upload directly. %s",reason.c_str());
+        }
+        return false;
+    }
     setGameFeatureMissing("Shape and Weight",{});
-    if(MH_CreateHook(entry,reinterpret_cast<void*>(&updateGameUpload),reinterpret_cast<void**>(&originalGameUpload))!=MH_OK)return false;
-    if(MH_EnableHook(entry)!=MH_OK){MH_RemoveHook(entry);return false;}
+    auto result=MH_CreateHook(entry,reinterpret_cast<void*>(&updateGameUpload),reinterpret_cast<void**>(&originalGameUpload));
+    if(result==MH_OK){
+        result=MH_EnableHook(entry);
+        if(result!=MH_OK)MH_RemoveHook(entry);
+    }
+    if(result!=MH_OK){issue=std::string("The animation upload hook could not start (")+MH_StatusToString(result)+").";return false;}
     LOG("Hex Appeal attached directly to the checked 2.06 animation upload%s. Instant Surgery supplies the shaping engine.",surgeryFirst?" after Instant Surgery":"");
     return true;
 }
@@ -616,11 +652,24 @@ int observedPhysicsPose(void* context,void* skeleton,const PoseMatrix* source,Po
     }
     return result;
 }
+bool writtenSinceStart(const std::filesystem::path& file){
+    WIN32_FILE_ATTRIBUTE_DATA found{};FILETIME started{},unused{};
+    return GetFileAttributesExW(file.c_str(),GetFileExInfoStandard,&found)&&
+        GetProcessTimes(GetCurrentProcess(),&started,&unused,&unused,&unused)&&CompareFileTime(&found.ftLastWriteTime,&started)>0;
+}
 DWORD WINAPI worker(void*) {
+    std::string bodiesAtStart;std::filesystem::path bodyList;
+    const auto keepBodies=[&](LiveChecks& live,const DependencyStatus& found){
+        const auto& list=found.manifest.path;
+        if(list.empty())return;  // detection itself failed
+        if(!bodyList.empty()&&list!=bodyList)bodiesAtStart="none";  // another list was chosen; its age decides
+        bodyList=list;keepBodyResults(live,bodiesAtStart,found.mountedBodyFiles,writtenSinceStart(list));
+    };
     // The files can be checked before the game's addresses are known, so the menu doesn't ask for files that are there.
     // Scanned again when a path changes; only the text is refreshed when the lookup gets further.
     {
         auto& runtime=Runtime::get();DependencyStatus early;std::string shown;bool scanned=false;
+        LiveChecks untried;
         auto revision=runtime.dependencyRevision.load();
         while(!gameLayoutSettled().load(std::memory_order_acquire)){
             const auto wanted=runtime.dependencyRevision.load();
@@ -628,7 +677,7 @@ DWORD WINAPI worker(void*) {
             if(!scanned||wanted!=revision||text!=shown)try{
                 const bool scan=!scanned||wanted!=revision;
                 scanned=true;revision=wanted;shown=text;
-                if(scan)early=inspectDependencies(runtime.binFolder().parent_path(),runtime.configuredDependencyPaths());
+                if(scan){early=inspectDependencies(runtime.binFolder().parent_path(),runtime.configuredDependencyPaths());keepBodies(untried={},early);applyLiveChecks(early,untried);}
                 if(early.game.valid&&(early.game.checking||!early.game.verified)&&!text.empty()){early.game.checking=true;early.game.detail=text;}
                 runtime.publishDependencies(early);
             }catch(...){}
@@ -652,41 +701,41 @@ DWORD WINAPI worker(void*) {
     bool gamePoseUpload=false;
     std::string error,hexError,hexWarning;DependencyStatus dependencies;uint64_t scannedRevision=0;DWORD scannedAt=0;bool engineBound=false;std::filesystem::path loadedPreset;std::string loadedPresetHash;
     bool hadCompatibleUpload=false;
+    LiveChecks shownChecks;std::set<std::string> loggedVersions;
+    const auto startupAt=GetTickCount();
+    const auto liveChecks=[&]{
+        const auto outfits=loadedOutfitCheck();
+        LiveChecks live;
+        live.instant=surgeryCheck(engineBound,s.hooked,GetModuleHandleW(L"InstantSurgery.asi")!=nullptr,!error.empty(),GetTickCount()-startupAt);
+        live.physics=s.physicsServed?LiveCheck::Passed:s.physicsRefused?LiveCheck::Failed:
+            GetModuleHandleW(L"BodyPhysics.asi")?LiveCheck::Pending:LiveCheck::NotLoaded;
+        live.creator=GetModuleHandleW(L"CharacterCreator.asi")?outfits:LiveCheck::NotLoaded;
+        live.spouse=GetModuleHandleW(L"SpouseOverhaul.asi")?outfits:LiveCheck::NotLoaded;
+        live.shapedBodies=s.shapedBodies;live.refusedBodies=s.refusedBodies;live.shapedVenusAddon=s.shapedVenusAddon;
+        return live;
+    };
     const auto rescan=[&](bool force=false){
         // Without game addresses, or on 2.06 (where Instant Surgery receives no uploads),
         // Shape is Ready only once a compatible upload has been seen.
         const bool layoutReady=loadedGameLayout()!=nullptr;
         const bool compatibleUpload=(layoutReady&&!gameLayout().expandedRecords)||s.sawCompatibleUpload.load();
-        const auto revision=r.dependencyRevision.load();const auto now=GetTickCount();if(!force&&revision==scannedRevision&&now-scannedAt<15000&&compatibleUpload==hadCompatibleUpload)return;
-        hadCompatibleUpload=compatibleUpload;
+        const auto revision=r.dependencyRevision.load();const auto now=GetTickCount();auto live=liveChecks();if(!force&&revision==scannedRevision&&now-scannedAt<15000&&compatibleUpload==hadCompatibleUpload&&live==shownChecks)return;
+        hadCompatibleUpload=compatibleUpload;shownChecks=live;
         scannedAt=now;scannedRevision=revision;
         try {dependencies=inspectDependencies(game,r.configuredDependencyPaths());}
         catch(...){dependencies={};dependencies.scanned=true;dependencies.bodyDetail="Dependency detection failed. Check the paths in Settings.";}
-        // A version that is not on the checked list but passes the live interface checks is shown as compatible. For the
-        // game itself that means every address was found by signature, and every class learned where it has no RTTI.
+        // A version of the game that isn't on the tested list is verified once every address was found by signature, and every
+        // class learned where it has no RTTI. The other versions are settled in applyLiveChecks.
         if(dependencies.game.valid&&!dependencies.game.verified){
             if(layoutReady&&!gameLayoutMissing().empty())
                 dependencies.game.detail="Hex Appeal runs on this version of Crimson Desert, but couldn't find what these need: "+gameLayoutMissing()+
                     ". Everything else works. Please send F9 > Log > Save report.";
             else if(layoutReady){
                 dependencies.game.verified=dependencies.game.liveChecked=true;
-                dependencies.game.detail="Compatible: Hex Appeal found and checked every game address it needs in this version.";
+                dependencies.game.detail="Verified by Hex Appeal's own checks: it found and checked every game address it needs in this version.";
             }else dependencies.game.detail="Hex Appeal doesn't know this version of Crimson Desert yet: it stopped at "+
                 (gameLayoutIssue().empty()?std::string("an address it needs"):gameLayoutIssue())+
                 ". Shape, Weight and Wardrobe stay off until Hex Appeal is updated. Please send F9 > Log > Save report.";
-        }
-        if(dependencies.instant.valid&&!dependencies.instant.verified&&engineBound&&s.module){
-            dependencies.instant.verified=dependencies.instant.liveChecked=true;
-            dependencies.instant.detail="Compatible: this version passed Hex Appeal's live checks of Instant Surgery's shaping interface.";
-        }
-        if(dependencies.physics.valid&&!dependencies.physics.verified&&s.physicsServed){
-            dependencies.physics.verified=dependencies.physics.liveChecked=true;
-            dependencies.physics.detail="Compatible: this version takes Hex Appeal's shapes before physics.";
-        }
-        if(dependencies.creator.valid&&!dependencies.creator.verified&&r.featureCompatibility(Feature::Wardrobe).state==CompatibilityState::Ready&&
-           r.featureCompatibility(Feature::Underwear).state==CompatibilityState::Ready){
-            dependencies.creator.verified=dependencies.creator.liveChecked=true;
-            dependencies.creator.detail="Compatible: Hex Appeal's outfit and underwear checks passed with this version loaded.";
         }
         const bool oldHex=r.hexAvailable.load(),oldShape=r.shapingAvailable.load();
         bool hexReady=false,presetLoaded=false;hexError.clear();
@@ -698,6 +747,17 @@ DWORD WINAPI worker(void*) {
             }
             if(!hexReady){s.engine.forgetHex();loadedPreset.clear();loadedPresetHash.clear();hexWarning.clear();}
         }
+        keepBodies(live,dependencies);
+        live.preset=hexReady?LiveCheck::Passed:hexError.empty()?LiveCheck::Pending:LiveCheck::Failed;
+        applyLiveChecks(dependencies,live);
+        for(const auto& [name,file]:std::initializer_list<std::pair<const char*,const DependencyFile*>>{{"Crimson Desert",&dependencies.game},
+            {"Instant Surgery",&dependencies.instant},{"Venus Body for Damiane",&dependencies.venus},{"The preset",&dependencies.hex},
+            {"Two Reasons Body Physics",&dependencies.physics},{"Character Creator",&dependencies.creator},
+            {"Spouse Overhaul",&dependencies.spouse}})
+            if(file->liveChecked){
+                const auto digest=sha256(file->path,true);
+                if(loggedVersions.insert(name+digest).second)LOG_OK("%s / %s SHA256=%s",name,file->detail.c_str(),digest.c_str());
+            }
         if(!hexWarning.empty())dependencies.hex.detail+=" "+hexWarning;
         r.hexAvailable=hexReady;
         const bool shapingReady=s.hooked&&engineBound&&compatibleUpload&&dependencies.canShapeBody()&&!s.failed;
@@ -738,7 +798,7 @@ DWORD WINAPI worker(void*) {
             const bool poseCreated=MH_CreateHook(physics,reinterpret_cast<void*>(&observedPhysicsPose),reinterpret_cast<void**>(&originalPhysicsPose))==MH_OK;
             const bool resolverCreated=poseCreated&&MH_CreateHook(resolver,reinterpret_cast<void*>(&hookedResolveProfile),reinterpret_cast<void**>(&originalResolveProfile))==MH_OK;
             if(resolverCreated&&MH_QueueEnableHook(resolver)==MH_OK&&MH_QueueEnableHook(physics)==MH_OK&&MH_ApplyQueued()==MH_OK){
-                s.physicsApplied=reinterpret_cast<int(*)(void*)>(query);
+                s.physicsApplied=reinterpret_cast<int(*)(void*)>(query);s.physicsRefused=false;
                 if(gamePoseUpload){
                     s.physicsHandoff=true;
                     LOG("Two Reasons Body Physics is loaded. Hex Appeal hands its shapes to it once it simulates a character, and writes them directly until then.");
@@ -755,11 +815,11 @@ DWORD WINAPI worker(void*) {
         }
         if(!reportedPhysicsIssue){
             LOG("Optional Two Reasons Body Physics handoff pending. Standard shaping remains available. %s",issue.c_str());
-            reportedPhysicsIssue=true;
+            reportedPhysicsIssue=true;s.physicsRefused=true;
         }
     };
-    const auto startupAt=GetTickCount();
     DWORD surgerySeenAt=0;
+    unsigned uploadRetries=0;
     for(;;) {
         rescan();
         const auto module=GetModuleHandleW(L"InstantSurgery.asi");
@@ -781,9 +841,14 @@ DWORD WINAPI worker(void*) {
             s.module=retained;
             const auto target=reinterpret_cast<unsigned char*>(module)+surgeryLayout().update;
             s.allowWrites=allowNpcWrites&&engineBound;
-            gamePoseUpload=engineBound&&installGamePoseUpload();
+            std::string uploadIssue;
+            gamePoseUpload=engineBound&&installGamePoseUpload(uploadIssue);
             s.directUpload=gamePoseUpload;
-            const bool prepared=!gamePoseUpload&&MH_CreateHook(target,reinterpret_cast<void*>(&hookedUpdate),reinterpret_cast<void**>(&originalUpdate))==MH_OK;
+            // Instant Surgery's own update is the lesser route and lasts for the session, so a failed hook gets more tries.
+            const bool retryUpload=!uploadIssue.empty()&&uploadRetries<15;
+            if(!uploadIssue.empty()&&uploadRetries<=15&&(++uploadRetries==1||!retryUpload))
+                LOG("%s %s",uploadIssue.c_str(),retryUpload?"Hex Appeal tries again.":"Hex Appeal uses Instant Surgery's own update instead.");
+            const bool prepared=!gamePoseUpload&&!retryUpload&&MH_CreateHook(target,reinterpret_cast<void*>(&hookedUpdate),reinterpret_cast<void**>(&originalUpdate))==MH_OK;
             const bool installed=gamePoseUpload||(prepared&&MH_EnableHook(target)==MH_OK);
             if(!installed){
                 if(prepared)MH_RemoveHook(target);
@@ -795,6 +860,7 @@ DWORD WINAPI worker(void*) {
                 Sleep(1000);
                 continue;
             }
+            if(engineBound)error.clear();  // an earlier try's reason
             if(surgeryLayout().discovered) {
                 const auto& found=surgeryLayout();
                 LOG("Instant Surgery's functions were found by signature: update %x, deform %x, resolve %x, lock %x.",found.update,found.deform,found.resolve,found.lock);
@@ -835,9 +901,7 @@ DWORD WINAPI worker(void*) {
                 rescan(true);
             }
         }
-        static bool servedPublished=false;
-        rescan(!servedPublished&&s.physicsServed);
-        if(s.physicsServed)servedPublished=true;
+        rescan();
         tryOptionalPhysics();
         if(s.physicsHandoff&&!s.physicsRoute){
             const auto called=s.physicsCallAt.load();
@@ -891,6 +955,7 @@ bool runPhysicsTransactionTests(HMODULE surgery,void* upload,void* model,void* a
     for(uint32_t top=0;top<3;++top)for(uint32_t bottom=0;bottom<3;++bottom) {
         uint64_t id=0;HexAppealProfileV1 profile{sizeof(HexAppealProfileV1),top,bottom,1,1,1};char message[256]{};
         if(!check(begin(1,&id)&&prepare(id,&witches[0].target,&profile)&&commit(id),"queue pre-physics combination"))return false;
+        s.shapedBodies=0;
         fixturePhysicsApplied=true;
         if(!check(update()&&poll(id,message,sizeof(message))==0,"stale native receipt cannot acknowledge a new selection"))return false;
         output=input;stamp=0;
@@ -902,8 +967,10 @@ bool runPhysicsTransactionTests(HMODULE surgery,void* upload,void* model,void* a
         if(!writePoseBytes(parts[0].destination,output))return false;
         fixturePhysicsApplied=false;
         if(!check(update()&&poll(id,message,sizeof(message))==0,"missing Body Physics upload cannot acknowledge the selection"))return false;
+        if(!check(!s.shapedBodies,"a body isn't checked before its shape arrives"))return false;
         fixturePhysicsApplied=true;
         if(!check(update()&&poll(id,message,sizeof(message))==1,"matching body/outfit upload acknowledges the selected native profile"))return false;
+        if(!check(s.shapedBodies==1&&!s.refusedBodies,"an applied shape checks that witch's body only"))return false;
         const auto first=output;uint64_t repeatedStamp=0;output=input;
         if(!check(observedPhysicsPose(actor,skeleton,input.data(),output.data(),uint32_t(input.size()),&repeatedStamp)==1&&output==first&&repeatedStamp==stamp,"repeated original animation frames do not compound and keep a stable native stamp"))return false;
     }
@@ -941,7 +1008,7 @@ bool runNpcTransactionTests(HMODULE surgery,const std::filesystem::path& preset,
         HexAppealProfileV1 p{sizeof(HexAppealProfileV1),top,bottom,1,1,1};
         return begin(1,&id)&&prepare(id,&witches[0].target,&p)&&commit(id);
     };
-    s.hooked=true;s.allowWrites=false;s.lastSeen[0]=GetTickCount();uint64_t id=0;
+    s.hooked=true;s.allowWrites=false;s.lastSeen[0]=GetTickCount();s.shapedBodies=0;uint64_t id=0;
     if(!check(!begin(1,&id)&&unchanged(),"observation mode cannot begin writes"))return false;
     s.allowWrites=true;
     if(!check(apply(1,2,id),"queue native mixed-region transaction"))return false;
@@ -949,6 +1016,7 @@ bool runNpcTransactionTests(HMODULE surgery,const std::filesystem::path& preset,
     if(!check(poll(id,message,sizeof(message))==0,"queued transaction remains pending before upload"))return false;
     ActorIdentity lyselia;lyselia.witch=0;lyselia.recordKey=1002941;strcpy_s(lyselia.name,"NHW_Unique_Modesty_Witch_Store");
     if(!check(updateActor(upload,model,actor,lyselia)&&poll(id,message,sizeof(message))==1&&!unchanged(),"native transaction updates and acknowledges captured buffers"))return false;
+    if(!check(s.shapedBodies==1&&!s.refusedBodies,"a shape written directly checks that witch's body only"))return false;
     std::vector<PosePart> first;
     if(!capturePoseParts(upload,model,first,error))return false;
     if(!check(updateActor(upload,model,actor,lyselia),"repeat shaped upload"))return false;

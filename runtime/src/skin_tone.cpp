@@ -331,7 +331,7 @@ SkinToneSource activeVenusDamianeSkin(const std::map<std::string,fs::path>& rout
     if(mountedBodyMode(routes,nullptr,nullptr,nullptr,game)!=BodyMode::Venus)
         return {{},{},"Skin matching requires the VENUS witch body option."};
     if(!mountedDamianeVenus(routes))
-        return {{},{},"Skin matching requires a recognised Venus Body for Damiane to be active."};
+        return {{},{},"Skin matching needs Damiane to wear Venus Body for Damiane 2.6 or 2.7. Other bodies can place their skin differently."};
     auto source=activeDamianeSkin(routes);
     source.bodyColours=stockBodyColours;
     if(const auto material=routes.find(venusMaterial);material!=routes.end()){

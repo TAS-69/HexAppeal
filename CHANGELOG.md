@@ -1,5 +1,17 @@
 # Changes
 
+## 1.2.3
+
+- **Wardrobe works next to more mods.** Hex Appeal shares the game's outfit function with other mods. If one of them changed more of it than 1.2.2 expected, Wardrobe kept **Apply and save** off, with a message such as "currently routes into Heroine of Pywel". Hex Appeal now looks at what was changed and joins the game's code after it. Checked in game with a test plugin that makes such a change, next to Live Transmog and Heroine of Pywel 2.7.3: taking a piece off, putting it back and **Apply and save** all worked. I don't know which mod caused it for the player who reported it, so **their own setup isn't confirmed yet**.
+- If another mod covers too much of that function, Wardrobe still waits, but its message now lists what is on the function. **Save report** has the same line, so please send it if you see that message.
+- **Add-on characters get their VENUS body even when DMM starts slowly.** Hex Appeal waited about 1.5 seconds for DMM's files, and if they weren't ready, Hexe Marie, add-on characters and **Match Damiane's VENUS skin** went without until the next launch. It now waits up to two minutes. If that takes longer than five seconds, the log and **Save report** say what it's waiting for. Checked in game with DMM's files held back for 8 seconds: four add-on characters still loaded their VENUS body.
+- **Mod versions that work now show Verified.** Instant Surgery Remake **1.0.4**, Character Creator **9.1.51** and Spouse Overhaul **0.7.1** are tested, so they show it at once, and so does Crimson Desert **2.07.03**. Any other version shows **Checking** until Hex Appeal has tried it in your game, then **Verified** once its own check passes, instead of **Compatible** or a yellow **!**. That now includes the preset and the body: a body is checked when a character who wears it takes a shape. You only get a warning if a check fails, or can't be done because Instant Surgery isn't working, and you can still use the controls then. The check covers what Hex Appeal needs, not how skin or outfits look on a body it doesn't know.
+- When a witch is too far away or out of view, the Wardrobe editor says to bring the character into view and closer. Before, it could keep showing an old status.
+- Hex Appeal now sets aside the memory its later hooks need as soon as it loads, so other mods can't use it up first. If its animation hook can't start, it tries again for 15 seconds before using Instant Surgery's own update instead. Running out of that memory once kept Wardrobe off here for two minutes. I haven't seen either change rescue a real failure, so these two are **not checked in game**.
+- The log names a plugin version it doesn't know once, instead of every two seconds while Wardrobe is starting. The Shape tooltip no longer shows the same warning twice.
+- Checked in game on Crimson Desert **2.07.03** (Steam) with **[01] VENUS**, DMM 5.6.5, Instant Surgery Remake 1.0.4, Character Creator 9.1.51, Spouse Overhaul 0.7.1 and Dusk and Dawn 2.0.04. The plugin in this release ran there itself: every version showed Verified, and an outfit change was saved and put back. The body files came from a test body mod, so Venus Body for Damiane as released wasn't checked. Neither were Two Reasons Body Physics, [02] Vanilla, the Epic Games Store and importing this ZIP through DMM.
+- The body options, outfit refits, character packs and Wardrobe SDK are the same as in 1.2.2.
+
 ## 1.2.2
 
 - Works with Crimson Desert **2.07.01** (11 December 2026), checked in game on Steam with [01] VENUS.

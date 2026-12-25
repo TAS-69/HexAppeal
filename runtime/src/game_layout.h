@@ -129,7 +129,8 @@ inline bool checkedGameDigest(std::string_view digest){
     return digest=="ea2d84d947521332b002359818960ffd97765f37b447503d8a1efad4040269c8"||  // Steam 2.06.00
         digest=="08d72c2b1a7c938c50ff17b328b7f6719ccf84cefd58c67ae8d0e68676a4f954"||         // Steam 2.06.01
         digest=="9a3c2ea9edebd115a3bbeb5691d335d47c82fb864f604b0ed93129cf2b3acfe3"||         // Steam, 10 December 2026 update
-        digest=="99663eedd467a04b4c79dc1bd250003c9be49e39043eba853052efdb0c4ada8b";          // Steam 2.07.01
+        digest=="99663eedd467a04b4c79dc1bd250003c9be49e39043eba853052efdb0c4ada8b"||         // Steam 2.07.01
+        digest=="0b51531ccd56e3699c6aee3101171ca3379a506ed5857308c35d35fb7859fe1e";          // Steam 2.07.03
 }
 // Steam 2.06.01 is found by code signature and was checked in game.
 inline constexpr bool steam20601(uint32_t stamp,uint32_t imageSize,uint32_t checksum){
@@ -143,6 +144,10 @@ inline constexpr bool steamUpdate20261210(uint32_t stamp,uint32_t imageSize,uint
 // Steam 2.07.01 (11 December 2026), found the same way and checked in game.
 inline constexpr bool steam20701(uint32_t stamp,uint32_t imageSize,uint32_t checksum){
     return stamp==0x6b1b65c1&&imageSize==0x1349d000&&checksum==0x12f92e0c;
+}
+// Steam 2.07.03, found the same way and checked in game with 1.2.3.
+inline constexpr bool steam20703(uint32_t stamp,uint32_t imageSize,uint32_t checksum){
+    return stamp==0x6b2386b5&&imageSize==0x13c1f000&&checksum==0x13713c91;
 }
 
 // These accessors are used inside callers' guarded reads. Both formats store

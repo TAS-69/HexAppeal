@@ -15,6 +15,23 @@ struct DmmLayout {
     unsigned char lookupTail[16]={0xc4,0x48,0x89,0x44,0x24,0x50,0xe8,0x05,0x06,0,0,0x48,0x85,0xc0,0x0f,0x84};
 };
 
+// DMM reads its file list and finds the game's own code on a thread of its own, and only then serves files. That takes a
+// second or two, or longer on a busy PC, and the game asks for its first character files several seconds later. Files that
+// are being served but don't match, or a lookup that can't be used, won't change, so those end the wait early.
+enum class MountedFiles{Loading,Refused,Ready};
+inline constexpr unsigned mountedFilesLimit=120000,mountedFilesRefusedLimit=1500;
+template<class Check,class Pause>
+MountedFiles waitForMountedFiles(Check&& check,Pause&& pause){
+    for(unsigned waited=0,refused=0;;){
+        const auto state=check();
+        if(state==MountedFiles::Ready||waited>=mountedFilesLimit||refused>=mountedFilesRefusedLimit)return state;
+        const unsigned step=waited<3000?15:100;
+        pause(step);
+        waited+=step;
+        refused=state==MountedFiles::Refused?refused+step:0;
+    }
+}
+
 // The same positions read from a runtime's file by its code, for versions Hex Appeal hasn't seen. Every one must be
 // found exactly once, and the caller still compares the lookup's live answers with the mounted files before using it.
 inline bool findDmmLayout(const std::vector<unsigned char>& file,DmmLayout& out){

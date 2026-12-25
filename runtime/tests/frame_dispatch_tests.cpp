@@ -6,12 +6,14 @@
 #include <Windows.h>
 #include <MinHook.h>
 #include "hooks/frame_dispatch.h"
+#include "appearance_hooks.h"
 extern "C" {
 void* HexFrameOriginal=nullptr;
 void* HexFrameCallOriginalA=nullptr;
 void* HexFrameCallOriginalB=nullptr;
 void* HexWardrobeHudOriginal=nullptr;
 void* HexWardrobeApplyContinuation=nullptr;
+uint32_t HexWardrobeApplyReplay=15,HexWardrobeApplyFrame=0;
 alignas(4) volatile LONG HexWardrobeHideHud=0;
 void HexFrameEntry();
 void HexFrameCallA();
@@ -82,6 +84,78 @@ static bool checkedCallSites(){
     VirtualFree(page,0,MEM_RELEASE);
     return passed;
 }
+// What the game's outfit function has at +44, where its stack check runs, for each way in.
+struct ApplyState{uint64_t rax,rbp,rcx,rdx,r8,r9,saved[7],returns,homeRcx,homeRbx,homeR8,homeR9;};
+static ApplyState seen{};static uint64_t seenAt=0;
+extern "C" __declspec(noinline) void captureApply(const ApplyState* state){seen=*state;seenAt=reinterpret_cast<uint64_t>(state);}
+using ApplyCall=uint64_t(*)(uint64_t,uint64_t,uint64_t,uint8_t);
+__declspec(noinline) static bool applyAs(ApplyCall call,uint32_t frame){
+    // New arguments each time: the stack still holds the last call's, which would hide one that isn't stored.
+    static uint64_t turn=0;++turn;
+    const uint64_t node=0x102030405ull*turn,removals=0x794260125ull*turn,additions=0x12278fa13ull*turn;const auto flag=uint8_t(0xa9+turn);
+    seen={};call(node,removals,additions,flag);
+    // The saved registers end 56 bytes below the return address and RBP is set from there; 48 bytes are the capture's own.
+    const bool ok=seen.rax==frame&&seen.rbp==seenAt+48+0x100-frame&&seen.rcx==node&&seen.rdx==removals&&
+        seen.r8==additions&&uint8_t(seen.r9)==flag&&seen.homeR8==additions&&uint8_t(seen.homeR9)==flag;
+    return ok&&seen.homeRcx==node;
+}
+// Another mod's hook at each later instruction runs on the way, whether or not one covers the entry.
+static bool laterHooksRun(unsigned char* page,const hex::appearance::ApplyPrologue& stock){
+    using namespace hex::appearance;
+    auto* relay=page+512;auto* count=reinterpret_cast<uint32_t*>(page+1024);
+    unsigned char original[64];std::memcpy(original,page,sizeof original);
+    bool passed=true;
+    for(const bool below:{false,true})for(const size_t at:applyInstructions){
+        if(at<15||at>applyPrologueSize)continue;
+        size_t end=applyPrologueSize+5;for(const auto next:applyInstructions)if(next>=at+5&&next<=applyPrologueSize){end=next;break;}
+        std::memcpy(page,original,sizeof original);*count=0;
+        const auto jump=[](unsigned char* from,const unsigned char* to){*from=0xe9;const auto distance=int32_t(to-(from+5));std::memcpy(from+1,&distance,4);};
+        relay[0]=0xff;relay[1]=0x05;const auto counter=int32_t(reinterpret_cast<unsigned char*>(count)-(relay+6));std::memcpy(relay+2,&counter,4);
+        std::memcpy(relay+6,original+at,end-at);jump(relay+6+end-at,page+end);
+        std::memset(page+at,0xcc,end-at);jump(page+at,relay);
+        if(below)std::memset(page,0xcc,5);  // the entry's own hook is never run
+        const auto live=inspectApplyEntry(page,stock);
+        FlushInstructionCache(GetCurrentProcess(),page,4096);
+        joinApplyEntry(page,stock,live);
+        passed=passed&&live.resume==15&&applyAs(&HexWardrobeApplyStock,stock.frame)&&*count==1;
+    }
+    std::memcpy(page,original,sizeof original);
+    return passed;
+}
+static bool replayedApplyEntry(){
+    auto* page=static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE));
+    if(!page)return false;
+    unsigned char tail[]={0x41,0x51,0x41,0x50,0x52,0x51,0x55,0x50,0x48,0x89,0xe1,0x48,0x83,0xec,0x20,0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xd0,
+        0x48,0x83,0xc4,0x50,0x41,0x5f,0x41,0x5e,0x41,0x5d,0x41,0x5c,0x5f,0x5e,0x5d,0xc3};
+    const auto capture=&captureApply;std::memcpy(tail+17,&capture,sizeof capture);
+    using namespace hex::appearance;
+    bool passed=true;
+    for(const bool expanded:{false,true}){
+        const ApplyPrologue stock(expanded);
+        std::memcpy(page,stock.bytes,applyPrologueSize);std::memcpy(page+applyPrologueSize,tail,sizeof tail);
+        FlushInstructionCache(GetCurrentProcess(),page,4096);
+        passed=passed&&applyAs(reinterpret_cast<ApplyCall>(page),stock.frame)&&laterHooksRun(page,stock);
+        for(const size_t resume:{15,20,31,39,44}){
+            std::memset(page,0xcc,resume);  // running any byte a hook may cover stops the test
+            FlushInstructionCache(GetCurrentProcess(),page,4096);
+            // The game's call to its stack check stands in for the capture: joining at +39 and +44 depends on it.
+            const unsigned char call[]={0xe8,0xcf,3,0,0,0x48,0x2b,0xe0},stackCheck[]={0x48,0x83,0xec,0x10,0x4c,0x89,0x14,0x24,0x4c,0x89,0x5c,0x24,0x08,0x4d,0x33,0xdb};
+            std::memcpy(page+1024,stackCheck,sizeof stackCheck);std::memcpy(page+applyPrologueSize,call,sizeof call);
+            const auto live=inspectApplyEntry(page,stock);std::memcpy(page+applyPrologueSize,tail,sizeof call);
+            HexWardrobeApplyReplay=HexWardrobeApplyFrame=0;joinApplyEntry(page,stock,live);
+            passed=passed&&live.resume==resume;
+            passed=passed&&applyAs(&HexWardrobeApplyStock,stock.frame);
+        }
+        // The register saves are the game's own, in its order.
+        const auto* code=reinterpret_cast<const unsigned char*>(&HexWardrobeApplyStock);bool same=false;
+        if(code[0]==0xe9){int32_t distance;std::memcpy(&distance,code+1,4);code+=5+distance;}
+        for(size_t i=0;i<64;++i)same=same||!std::memcmp(code+i,stock.bytes+20,11);
+        passed=passed&&same&&!std::memcmp(code,stock.bytes,5);
+    }
+    HexWardrobeApplyContinuation=nullptr;HexWardrobeApplyReplay=15;
+    VirtualFree(page,0,MEM_RELEASE);
+    return passed;
+}
 int main() {
     for(uint64_t i=1;i<10001;++i){
         HexFrameOriginal=reinterpret_cast<void*>(&integers);
@@ -93,10 +167,11 @@ int main() {
     }
     if(calls!=20000||!std::isfinite(sideEffect))return 3;
     if(!checkedCallSites())return 4;
+    if(!replayedApplyEntry())return 5;
     using hex::moveFrameJob;
     constexpr auto idle=hex::frameIdleHandover;
     static_assert(moveFrameJob(true,false,100,100)&&moveFrameJob(true,true,100,100));
     static_assert(!moveFrameJob(false,false,100+idle-1,100)&&moveFrameJob(false,false,100+idle,100));
     static_assert(!moveFrameJob(false,true,100+idle*10,100)&&!moveFrameJob(false,false,99,100));
-    puts("PASS: frame dispatch and outfit application preserve native arguments. HUD suppression affects only the selected call.");
+    puts("PASS: frame dispatch and outfit application preserve native arguments, from every place the outfit function can be joined. HUD suppression affects only the selected call.");
 }

@@ -2,6 +2,7 @@
 #include "runtime.h"
 #include "venus_bodies.h"
 #include "dependency_fixture.h"
+#include "live_versions.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -150,10 +151,14 @@ int wmain(int argc,wchar_t** argv) {
         {
             const std::string venusMesh=std::string("\xff\xff\x04\0\0\0",6)+"SkinnedMeshComponent character/model/1_pc/2_phw/nude/phw_00_nude_00_0001_damian.pac";
             save(prefab,venusMesh+std::string(part,sizeof(part)-1)+underwear);
-            std::array<std::string,6> own;std::string skipped;
+            std::array<std::string,hex::bodySlotCount> own;std::string skipped;
             if(!hex::verifyMountedDependencies(game,selected,error,warning,nullptr,nullptr,&own,&skipped)||
                warning.find("body replacement")!=std::string::npos||own[0].find("body replacement")!=std::string::npos){
                 std::cerr<<"A clone drawing the checked Venus model was reported as an unverified replacement. "<<warning<<own[0]<<'\n';return 1;
+            }
+            hex::DependencyPaths clone;clone.manifest=selected;
+            if(const auto drawn=hex::inspectDependencies(game,clone);!(drawn.venusBodySlots&1u)||!drawn.venusMounted||drawn.mountedBodyFiles.empty()){
+                std::cerr<<"A witch drawing the mounted Venus model didn't count for it.\n";return 1;
             }
             save(prefab,prefabStart+underwear);
             own={};
@@ -165,6 +170,20 @@ int wmain(int argc,wchar_t** argv) {
         }
         hex::DependencyPaths paths;paths.manifest=selected;
         const auto keep=hex::inspectDependencies(game,paths);
+        {
+            auto tried=keep;hex::LiveChecks live;live.shapedBodies=1;
+            const auto unlist=[](hex::DependencyStatus& status){status.venus.verified=false;status.venus.detail=hex::unverifiedDependency("Venus Body for Damiane");};
+            unlist(tried);
+            hex::applyLiveChecks(tried,live);
+            if(keep.venusBodySlots&1u||!keep.venusBodySlots||!keep.venusMounted||keep.witchBodyWarnings[0].empty()||
+               !tried.witchBodyWarnings[0].empty()||tried.checkingBodyWitches&1u||tried.venus.verified||!tried.venus.checking){
+                std::cerr<<"A witch with another model settled the mounted Venus body. Witches drawing it "<<keep.venusBodySlots<<".\n";return 1;
+            }
+            live.shapedBodies=keep.venusBodySlots;unlist(tried=keep);hex::applyLiveChecks(tried,live);
+            if(!tried.venus.verified||!tried.venus.liveChecked||!tried.bodyWarning.empty()||tried.bodyDetail.find("not been verified")!=std::string::npos){
+                std::cerr<<"A shape on the mounted Venus body didn't settle it. "<<tried.bodyWarning<<tried.bodyDetail<<'\n';return 1;
+            }
+        }
         save(prefab,prefabStart+std::string(underwear.size(),'\0'));
         const auto remove=hex::inspectDependencies(game,paths);
         if(!remove.bodyVerified||keep.missingUnderwearMeshMask&1u||remove.missingUnderwearMeshMask!=(keep.missingUnderwearMeshMask|1u)||
@@ -223,6 +242,24 @@ int wmain(int argc,wchar_t** argv) {
         if(!hex::verifyMountedDependencies(game,selected,error,warning)||warning.find("different Venus Body for Damiane model")==std::string::npos){
             std::cerr<<"A readable isolated skin must work with a warning if its source model differs.\n";return 1;
         }
+        const auto apart=hex::inspectDependencies(game,paths);
+        std::filesystem::copy_file(keep.venus.path,model,std::filesystem::copy_options::overwrite_existing);
+        const auto copied=hex::inspectDependencies(game,paths);
+        if(apart.venusBodySlots&1u||!(copied.venusBodySlots&1u)||apart.mountedBodyFiles==copied.mountedBodyFiles){
+            std::cerr<<"A local copy of the mounted Venus model must count as that body, and a different one must not.\n";return 1;
+        }
+        {
+            const auto other=folder/L"second-route.pac";save(other,"PAR second route fixture");
+            const std::string alias="file\tcharacter/model/1_pc/2_phw/nude/cd_phw_00_nude_00_0001_damian.pac\t";
+            std::istringstream mount(original.str());std::ostringstream single;
+            while(std::getline(mount,line))if(line.rfind(alias,0)!=0)single<<line<<'\n';
+            save(selected,single.str());std::string without;
+            const bool plain=hex::verifyMountedDependencies(game,selected,error,without);
+            save(selected,single.str()+alias+other.u8string()+"\n");
+            if(!plain||!hex::verifyMountedDependencies(game,selected,error,warning)||warning!=without){
+                std::cerr<<"An unlisted file on the path no witch draws must not add a warning. "<<error<<warning<<'\n';return 1;
+            }
+        }
         save(selected,skinRoutes);
         if(hex::verifyMountedDependencies(game,selected,error,warning)){std::cerr<<"An isolated skin with a missing colour route was accepted.\n";return 1;}
         uint32_t unavailable=0;
@@ -268,6 +305,10 @@ int wmain(int argc,wchar_t** argv) {
         if(!hex::verifyMountedDependencies(game,selected,error,warning)){std::cerr<<"Explicit vanilla option needs no VENUS body: "<<error<<'\n';return 1;}
         hex::DependencyPaths paths;paths.manifest=selected;const auto status=hex::inspectDependencies(game,paths);
         if(!status.bodyVerified||!status.bodySourceReady()||status.venus.valid||status.bodyMode!=hex::BodyMode::Vanilla){std::cerr<<"Vanilla body discovery/gating failed.\n";return 1;}
+        if(status.venusBodySlots||status.bodyWarning.find("original-witch body")!=std::string::npos||
+           std::any_of(status.witchBodyWarnings.begin(),status.witchBodyWarnings.end(),[](const auto& text){return text.find("original-witch body")==std::string::npos;})){
+            std::cerr<<"An unlisted original-witch body must be reported for the witches who use it.\n";return 1;
+        }
         const auto remover=folder/L"No Underwear - NPCs";
         std::filesystem::create_directories(remover);
         const auto legacyUnderwear=remover/L"phw_00_uw_00_0001.pac";

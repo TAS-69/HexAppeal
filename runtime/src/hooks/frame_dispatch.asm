@@ -6,6 +6,8 @@ EXTERN HexFrameCallback:PROC
 EXTERN HexWardrobeHudOriginal:QWORD
 EXTERN HexWardrobeHideHud:DWORD
 EXTERN HexWardrobeApplyContinuation:QWORD
+EXTERN HexWardrobeApplyReplay:DWORD
+EXTERN HexWardrobeApplyFrame:DWORD
 PUBLIC HexFrameEntry
 PUBLIC HexFrameCallA
 PUBLIC HexFrameCallB
@@ -73,10 +75,34 @@ hudRangeReady:
     jmp QWORD PTR [HexWardrobeHudOriginal]
 HexWardrobeHudEntry ENDP
 
+; Runs the first HexWardrobeApplyReplay bytes of the game's function (ApplyPrologue in appearance_hooks.h) and
+; continues in the game's code after them. RAX, R10 and flags are free there: the game sets RAX itself at +39.
 HexWardrobeApplyStock PROC
     mov [rsp+10h],rbx
     mov [rsp+20h],r9b
     mov [rsp+18h],r8
+    mov eax,[HexWardrobeApplyReplay]
+    cmp eax,20
+    jb applyReady
+    mov [rsp+8],rcx
+    cmp eax,31
+    jb applyReady
+    push rbp
+    push rsi
+    push rdi
+    push r12
+    push r13
+    push r14
+    push r15
+    cmp eax,39
+    jb applyReady
+    mov r10d,[HexWardrobeApplyFrame]
+    lea rbp,[rsp+100h]
+    sub rbp,r10
+    cmp eax,44
+    jb applyReady
+    mov eax,r10d
+applyReady:
     jmp QWORD PTR [HexWardrobeApplyContinuation]
 HexWardrobeApplyStock ENDP
 END

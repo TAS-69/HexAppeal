@@ -35,6 +35,10 @@ struct Fixture {
 };
 int main(){
     hex::testGameLayout()=&hex::layouts[0];  // the fixtures use this build's addresses
+    check(hex::wardrobeWaitReason(4500,4000,"Outfit / waiting for Cloak")=="Outfit / waiting for Cloak","a character who is still being checked gives her own reason");
+    for(const char* status:{"Outfit / active","Outfit / active (empty)","Outfit / waiting for Cloak",""})for(const uint64_t checked:{uint64_t(0),uint64_t(2000)})
+        check(hex::wardrobeWaitReason(4500,checked,status).find("Bring the character into view")==0,"what she said before she left isn't the reason now");
+    check(hex::wardrobeWaitReason(4500,4000,"").find("Bring the character into view")==0,"nor is an empty one");
     check(!hex::wardrobeActorRecentlySeen(4500,0)&&hex::wardrobeActorRecentlySeen(4500,2501)&&
           !hex::wardrobeActorRecentlySeen(4500,2500)&&!hex::wardrobeActorRecentlySeen(4500,4501),
           "only a recent actual render observation grants an actor ownership, including during overlapping reloads");

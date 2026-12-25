@@ -604,11 +604,13 @@ DWORD WINAPI resolveRunningGame(LPVOID){
                     LOG("[layout] Steam's 10 December 2026 update was recognised by signature.");
                 else if(steam20701(image.stamp,image.size,image.checksum))
                     LOG("[layout] Steam 2.07.01 was recognised by signature.");
+                else if(steam20703(image.stamp,image.size,image.checksum))
+                    LOG("[layout] Steam 2.07.03 was recognised by signature.");
                 else if(!gameLayoutMissing().empty())
                     LOG_ERR("[layout] Build %08X isn't one Hex Appeal was checked on, and these features can't work on it: %s.",image.stamp,gameLayoutMissing().c_str());
                 else if(result.layout.expandedRecords&&!result.checkedBuild)
-                    LOG("[layout] Build %08X isn't one Hex Appeal was checked on, but every address it needs was found and checked "
-                        "by signature, so it counts as compatible.",image.stamp);
+                    LOG("[layout] Build %08X is newer than Hex Appeal's own list. Every address it needs was found and checked by "
+                        "signature, so it counts as verified.",image.stamp);
                 // From the 10 December 2026 update on, two of 2.06's alternative Interact builders sit in the protector's
                 // mutated code; the [HA] Wardrobe row and the preview are routed without them. Those builds are the ones
                 // whose classes are learned in game.
